@@ -7,7 +7,7 @@ Commands:
   - RageCoop.Launcher
 Installers:
   - Architecture: x64
-    InstallerUrl: https://github.com/Baloraa/Gta-Coop-Remake-Gta-5-/releases/download/2.11.0/RageCoop.Launcher.exe
+    InstallerUrl: https://github.com/Baloraa/RageCoop-Remake/releases/download/2.11.0/RageCoop.Launcher.exe
     InstallerSha256: 080cb8e1839e3bcea7c7836c1df862cab8d112af0b6f8bc86e8d0b5088abcc2a
     InstallerSwitches:
       Silent: ""

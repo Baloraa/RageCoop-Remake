@@ -1,50 +1,48 @@
-param([string]$Version = "2.13.4", [string]$Repo = "Baloraa/Gta-Coop-Remake-Gta-5-")
+param(
+    [string]$Version = "3.1.0",
+    [string]$Repo = "Baloraa/RageCoop-Remake",
+    [string]$NotesFile = ""
+)
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 $dist = Join-Path $root 'dist\RageCoopRemake'
 
-# Token: git kimlik deposundan alinir, ekrana yazilmaz.
+# Token: read from the git credential store, never printed.
 $cred = "protocol=https`nhost=github.com`n`n" | git credential fill
 $token = ($cred | Select-String '^password=').ToString().Substring(9).Trim()
-if ([string]::IsNullOrWhiteSpace($token)) { throw 'GitHub token bulunamadi.' }
+if ([string]::IsNullOrWhiteSpace($token)) { throw 'GitHub token not found.' }
 $headers = @{ Authorization = "token $token"; 'User-Agent' = 'RageCoop-Release'; Accept = 'application/vnd.github+json' }
 
-$notes = @"
-## RageCoop Remake $Version`n`n### Mod yönetimi (VFS / DLC)
-- DLC paketleri artık sahipliği doğrulanan junction ile bağlanıyor; mount/unmount, hedef kontrolü ve yedek geri alma sıkılaştırıldı.
-- Sahipliği kanıtlanamayan geçici/yedek klasörlere dokunulmuyor; çökme sonrası tek güvenli yedek geri alınıyor.
-- Kaldırma cache dosyalarını silmiyor; cache temizliği ayrı işlem.
-- OIV/ASI/Script için gerçek zamanlı sanallaştırma yok; OIV içeriği OpenIV mods katmanına yönlendiriliyor. Ayrıntı: VFS-TEKNIK-ANALIZ-TR.md
-
-### Arayüz
-- Sol menüye daralt/genişlet düğmesi: daraltınca yalnızca simgeler ve araç ipuçları kalır, içerik alanı genişler.
-- WPF başlık, alt başlık ve topluluk etiketi Türkçe kaynak metinlere bağlandı; İngilizce/Rusça sözlük anahtarları eklendi.
-
-### Test
-- `tests/RageCoop.Sync.SmokeTests`: 14 test geçti (path güvenliği, manifest doğrulama, DLC junction mount/unmount, sembolik bağ reddi).
-
-### Önceki sürüm notları
-## RageCoop Remake $Version
-
-### Arayuz
-- Arayuz artik WPF kabugu: sol menu, dil secimi (Turkce / English / Русский), menu simgeleri.
-- Tum yazilar beyaz, koyu tema tutarli: acilir kutular, pasif dugmeler ve liste satirlari koyu.
-- Listede fareyle uzerine gelinen satir siyah olmuyor; secim yesil, uzerine gelme acik gri.
-- Liste ve sutun cizgileri koyu tonlarda ciziliyor; sütunlarin sagindaki beyaz serit kapandi.
-- Pencere ekranin calisma alanina sigdiriliyor, alt satirlar artik kesilmiyor.
-- Grup basliklari ve aciklamalar tam okunuyor; tekrar eden dugmeler kaldirildi yerine tek satir.
-- Oyun durumu sekmeye girildiginde kendiliginden yukleniyor.
-- Sunucular, Sunucu Tarayici, Oyun ve Bilesenler metinleri Ingilizceye cevrildi.
-
-### Notlar
-- Oyun ici akis (GTA V oturumu, mod senkronizasyonu) bu surumde degistirilmedi.
-- Tek dosya yayin: guncelleme yalnizca RageCoop.Launcher.exe dosyasini degistirir.
-"@
+# English release notes: NotesFile, or the matching section from CHANGELOG.md.
+$notes = ""
+if (-not [string]::IsNullOrWhiteSpace($NotesFile) -and (Test-Path $NotesFile)) {
+    $notes = (Get-Content $NotesFile -Raw -Encoding UTF8).Trim()
+} else {
+    $changelog = Join-Path $root 'CHANGELOG.md'
+    if (Test-Path $changelog) {
+        $collect = $false
+        $lines = New-Object System.Collections.Generic.List[string]
+        foreach ($line in (Get-Content $changelog -Encoding UTF8)) {
+            if ($line -match '^##\s+') {
+                if ($line -match ('^##\s+' + [regex]::Escape($Version) + '(\s|$|—|-|:)')) {
+                    $collect = $true
+                    $lines.Add("## RageCoop Remake $Version")
+                    continue
+                }
+                elseif ($collect) { break }
+            }
+            if ($collect) { $lines.Add($line) }
+        }
+        $notes = ($lines -join "`n").Trim()
+    }
+}
+if ([string]::IsNullOrWhiteSpace($notes)) {
+    $notes = "## RageCoop Remake $Version`n`nSee CHANGELOG.md for details."
+}
 
 $json = @{ tag_name = "v$Version"; name = "RageCoop Remake $Version"; body = $notes; draft = $false; prerelease = $false } | ConvertTo-Json -Depth 5
-# PowerShell 5.1 gövdeyi varsayılan olarak ASCII gönderiyor; Türkçe karakterler
-# JSON'u bozuyordu. Açıkça UTF-8 baytları gönderilir.
+# Send real UTF-8 bytes so non-ASCII characters in notes stay valid JSON.
 $body = [System.Text.Encoding]::UTF8.GetBytes($json)
 $api = "https://api.github.com/repos/$Repo/releases"
 
@@ -52,31 +50,41 @@ $existing = Invoke-RestMethod -Uri $api -Headers $headers -Method Get |
     Where-Object { $_.tag_name -eq "v$Version" } | Select-Object -First 1
 
 if ($existing) {
-    Write-Host "Release zaten var: $($existing.html_url)"
+    Write-Host "Release already exists: $($existing.html_url)"
     $release = $existing
 } else {
     $release = Invoke-RestMethod -Uri $api -Headers $headers -Method Post -Body $body -ContentType 'application/json; charset=utf-8'
-    Write-Host "Release olusturuldu: $($release.html_url)"
+    Write-Host "Release created: $($release.html_url)"
 }
 
+# Upload every release file (portable package, launcher exe, game helper script).
 $assets = @(
+    @{ Path = Join-Path $root "dist\RageCoop-Remake-Share-$Version.zip"; Name = "RageCoop-Remake-Share-$Version.zip"; Type = 'application/zip' },
     @{ Path = Join-Path $dist 'RageCoop.Launcher.exe'; Name = 'RageCoop.Launcher.exe'; Type = 'application/octet-stream' },
-    @{ Path = Join-Path $dist 'Distribution\Scripts\RageCoop.dll'; Name = 'RageCoop.dll'; Type = 'application/octet-stream' },
-    @{ Path = Join-Path $dist 'Distribution\SyncServer\RageCoop.Sync.dll'; Name = 'RageCoop.Sync.dll'; Type = 'application/octet-stream' },
-    @{ Path = Join-Path $root "dist\RageCoop-Remake-Share-$Version.zip"; Name = "RageCoop-Remake-Share-$Version.zip"; Type = 'application/zip' }
+    @{ Path = Join-Path $dist 'Distribution\Client\Scripts\RageCoop.Remake.Client.dll'; Name = 'RageCoop.Remake.Client.dll'; Type = 'application/octet-stream' }
 )
 
+$currentAssets = Invoke-RestMethod -Uri "$api/$($release.id)/assets" -Headers $headers -Method Get
 foreach ($a in $assets) {
-    if (-not (Test-Path $a.Path)) { Write-Host "ATLANDI (yok): $($a.Path)"; continue }
     $name = $a.Name
+    if (-not (Test-Path $a.Path)) { Write-Host "SKIPPED (missing): $($a.Path)"; continue }
+    $old = $currentAssets | Where-Object { $_.name -eq $name } | Select-Object -First 1
+    if ($old) {
+        try {
+            Invoke-RestMethod -Uri $old.url -Headers $headers -Method Delete | Out-Null
+            Write-Host "Removed old asset: $name"
+        } catch {
+            Write-Host "Could not remove old asset ($name): $($_.Exception.Message)"
+        }
+    }
     $upload = "https://uploads.github.com/repos/$Repo/releases/$($release.id)/assets?name=$name"
     $bytes = [System.IO.File]::ReadAllBytes($a.Path)
     try {
         $res = Invoke-RestMethod -Uri $upload -Headers $headers -Method Post -Body $bytes -ContentType $a.Type
-        Write-Host "Yuklendi: $($res.name) ($([math]::Round($res.size/1MB,2)) MB)"
+        Write-Host "Uploaded: $($res.name) ($([math]::Round($res.size/1MB,2)) MB)"
     } catch {
-        Write-Host "HATA ($name): $($_.Exception.Message)"
+        Write-Host "ERROR ($name): $($_.Exception.Message)"
     }
 }
 
-Write-Host "TAMAM: $($release.html_url)"
+Write-Host "DONE: $($release.html_url)"

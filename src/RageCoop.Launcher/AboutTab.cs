@@ -9,7 +9,7 @@ public sealed class AboutTab : UserControl
     private const string UrlGta5Mods = "https://www.gta5-mods.com/users/Turkish%20Mods";
     private const string UrlYouTube = "https://www.youtube.com/@Reelone123";
     private const string UrlX = "https://x.com/imp_loyal38310";
-    private const string UrlGitHub = "https://github.com/Baloraa/Gta-Coop-Remake-Gta-5-";
+    private const string UrlGitHub = "https://github.com/Baloraa/RageCoop-Remake";
     private const string UrlRageCoopV = "https://github.com/Draythianna/RAGECOOP-V";
 
     private readonly ScrollPanel _scroll = new()

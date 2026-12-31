@@ -17,7 +17,7 @@ namespace RageCoop.Remake;
 public static class SelfUpdater
 {
     private const string LatestApi =
-        "https://api.github.com/repos/Baloraa/Gta-Coop-Remake-Gta-5-/releases/latest";
+        "https://api.github.com/repos/Baloraa/RageCoop-Remake/releases/latest";
 
     private const string ExeAsset = "RageCoop.Launcher.exe";
 

@@ -5,9 +5,9 @@ PackageLocale: en-US
 Publisher: Baloraa
 PublisherUrl: https://github.com/Baloraa
 PackageName: RageCoop Remake
-PackageUrl: https://github.com/Baloraa/Gta-Coop-Remake-Gta-5-
+PackageUrl: https://github.com/Baloraa/RageCoop-Remake
 License: GPL-3.0
-LicenseUrl: https://github.com/Baloraa/Gta-Coop-Remake-Gta-5-/blob/main/LICENSE.md
+LicenseUrl: https://github.com/Baloraa/RageCoop-Remake/blob/main/LICENSE.md
 ShortDescription: Launcher and server manager for GTA V story-mode co-op (RageCoop based).
 Description: RageCoop Remake sets up a co-op session between friends in GTA V story mode, installs the server's mods only while you play and removes them on exit. Requires the original GTA V.
 Tags:
