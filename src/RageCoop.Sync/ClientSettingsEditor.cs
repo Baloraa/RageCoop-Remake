@@ -12,17 +12,29 @@ public static class ClientSettingsEditor
         RageCoopClient.SettingsPath(gameFolder);
 
     /// <summary>
-    /// "Bağlan ve Oyna": RageCoop istemci ayarlarına oyuncu adı, şifre ve
-    /// sunucu adresini yazar. RageCoop'ta otomatik bağlanma yoktur; oyunda
-    /// F9 menüsü açılıp Connect seçilir (adres hazır gelir).
+    /// "Bağlan ve Oyna": RageCoop istemci ayarlarına oyuncu adı, şifre, sunucu
+    /// adresi ve sesli sohbet tercihini yazar. autoConnect açıksa oyundaki
+    /// RageCoop.Remake.Client scriptinin okuyacağı otomatik bağlanma isteğini
+    /// de bırakır; oyun açılınca sunucuya kendiliğinden girilir.
     /// </summary>
     public static void Apply(
         string gameFolder, string username, string host, int port,
         string password, bool autoConnect, bool lowDesync = false,
         string? fallbackHost = null, int fallbackPort = 0,
-        Action<string>? log = null)
+        Action<string>? log = null, bool voice = true,
+        string? publicKeyModulus = null, string? publicKeyExponent = null)
     {
-        RageCoopClient.WriteSettings(gameFolder, username, password, host, port, voice: true, log);
+        RageCoopClient.WriteSettings(gameFolder, username, password, host, port, voice, log);
+        if (autoConnect)
+        {
+            RageCoopClient.WriteAutoConnectRequest(gameFolder, username, password, host, port,
+                publicKeyModulus, publicKeyExponent, log);
+        }
+        else
+        {
+            RageCoopClient.ClearAutoConnectRequest(gameFolder);
+        }
+
         if (lowDesync)
             log?.Invoke("Not: RageCoop kendi senkronizasyonunu kullanır; düşük gecikme profili uygulanmaz.");
     }
@@ -37,7 +49,7 @@ public static class ClientSettingsEditor
         RageCoopClient.SetUsername(gameFolder, username, log);
     }
 
-    /// <summary>Kayıtlı sunucu adresini temizler (oturum bitince eski sunucuya bağlanılmasın).</summary>
+    /// <summary>Kayıtlı sunucu adresini ve bekleyen otomatik bağlanma isteğini temizler.</summary>
     public static void DisableAutoConnect(string gameFolder, Action<string>? log = null)
     {
         RageCoopClient.ClearLastServer(gameFolder, log);

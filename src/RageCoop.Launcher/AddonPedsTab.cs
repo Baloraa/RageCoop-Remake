@@ -72,6 +72,7 @@ public sealed class AddonPedsTab : UserControl
         buttons.Controls.Add(Ui.Btn(T("Yenile"), (_, _) => RefreshList()));
         buttons.Controls.Add(Ui.Btn(T("Yedekleri Aç"), (_, _) => OpenFolder(BackupsDir)));
         buttons.Controls.Add(Ui.Btn(T("Ped Klasörünü Aç"), (_, _) => OpenFolder(PedsDir)));
+        buttons.Controls.Add(Ui.Btn(T("AddonPed+ Uygulamasını Aç"), (_, _) => OpenStandaloneApp()));
 
         _status.Dock = DockStyle.Bottom;
         _status.Height = 26;
@@ -725,6 +726,30 @@ public sealed class AddonPedsTab : UserControl
         {
             AppEnv.LogError(ex.Message);
             Ui.Error(FindForm()!, T("Ped güncellenemedi:\r\n") + ex.Message);
+        }
+    }
+
+    private void OpenStandaloneApp()
+    {
+        try
+        {
+            var exe = Path.Combine(AppContext.BaseDirectory, "AddonPedPlus", "AddonPedPlus.exe");
+            if (!File.Exists(exe))
+            {
+                Ui.Warn(FindForm()!, T("AddonPed+ uygulaması bulunamadı. Launcher'ı yeniden kurun."));
+                return;
+            }
+            Process.Start(new ProcessStartInfo(exe)
+            {
+                WorkingDirectory = Path.GetDirectoryName(exe)!,
+                UseShellExecute = true
+            });
+            AppEnv.Log("AddonPed+ uygulaması açıldı.");
+        }
+        catch (Exception ex)
+        {
+            AppEnv.LogError("AddonPed+ açılamadı: " + ex.Message);
+            Ui.Error(FindForm()!, T("AddonPed+ açılamadı:\r\n") + ex.Message);
         }
     }
 

@@ -303,6 +303,8 @@ public sealed class ServersTab : UserControl
                     existing.Host = entry.Host;
             }
             if (entry.AutoConnect) existing.AutoConnect = true;
+            if (!string.IsNullOrWhiteSpace(entry.PublicKeyModulus)) existing.PublicKeyModulus = entry.PublicKeyModulus;
+            if (!string.IsNullOrWhiteSpace(entry.PublicKeyExponent)) existing.PublicKeyExponent = entry.PublicKeyExponent;
             AppEnv.SaveSettings();
             return existing;
         }
@@ -1056,11 +1058,16 @@ public sealed class ServersTab : UserControl
                 }
             }
 
+            // Otomatik bağlanma ve oyun içi menüler için istemci + yardımcı script güncel olsun.
+            ClientInstaller.InstallClient(gameFolder, AppEnv.Log);
+
             // "Bağlan ve Oyna" açıkça bağlanma isteğidir; AutoConnect her zaman açılır.
             ClientSettingsEditor.Apply(gameFolder, AppEnv.Settings.Username, gameHost,
                 gamePort, sel.Password, autoConnect: true,
                 lowDesync: AppEnv.Settings.LowDesyncProfile,
-                fallbackHost: fallbackHost, fallbackPort: fallbackPort, log: AppEnv.Log);
+                fallbackHost: fallbackHost, fallbackPort: fallbackPort, log: AppEnv.Log,
+                voice: AppEnv.Settings.VoiceChat,
+                publicKeyModulus: sel.PublicKeyModulus, publicKeyExponent: sel.PublicKeyExponent);
 
             if (launch)
             {
@@ -1297,10 +1304,15 @@ public sealed class ServersTab : UserControl
                 }
             }
 
+            // Otomatik bağlanma ve oyun içi menüler için istemci + yardımcı script güncel olsun.
+            ClientInstaller.InstallClient(gameFolder, AppEnv.Log);
+
             ClientSettingsEditor.Apply(gameFolder, AppEnv.Settings.Username, gameHost,
                 gamePort, sel.Password, autoConnect: true,
                 lowDesync: AppEnv.Settings.LowDesyncProfile,
-                fallbackHost: fallbackHost, fallbackPort: fallbackPort, log: AppEnv.Log);
+                fallbackHost: fallbackHost, fallbackPort: fallbackPort, log: AppEnv.Log,
+                voice: AppEnv.Settings.VoiceChat,
+                publicKeyModulus: sel.PublicKeyModulus, publicKeyExponent: sel.PublicKeyExponent);
 
             if (relay != null)
             {

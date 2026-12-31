@@ -381,7 +381,9 @@ public sealed class ServerBrowserTab : UserControl
                 GamePort = found?.GamePort ?? port,
                 SyncPort = 0,
                 Password = password,
-                AutoConnect = true
+                AutoConnect = true,
+                PublicKeyModulus = found?.PublicKeyModulus ?? "",
+                PublicKeyExponent = found?.PublicKeyExponent ?? ""
             };
 
             if (FindForm() is MainForm main) main.ShowServersTab();
@@ -426,7 +428,9 @@ public sealed class ServerBrowserTab : UserControl
         Host = server.Host,
         GamePort = server.GamePort,
         SyncPort = 0,
-        AutoConnect = true
+        AutoConnect = true,
+        PublicKeyModulus = server.PublicKeyModulus,
+        PublicKeyExponent = server.PublicKeyExponent
     };
 
     /// <summary>

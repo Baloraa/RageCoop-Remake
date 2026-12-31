@@ -1,5 +1,45 @@
 # Changelog
 
+## 3.1.0 — Auto-connect, in-game menus, voice chat (2026-12-31)
+
+### Added
+- **Auto-connect**: "Connect and Play", "Join without Mods" and "Start My Server and Join"
+  now make the game join the server automatically after it loads. The launcher
+  writes `scripts\RageCoop\Data\RageCoop.Remake.AutoConnect.txt`; the new SHVDN
+  helper script `RageCoop.Remake.Client.dll` reads it, closes the RageCoop menu
+  and calls the client connection once the game is ready. F9 → Connect is no
+  longer required. Requests expire after 15 minutes and are deleted after use.
+- **In-game F9 menus** added by `RageCoop.Remake.Client.dll` to the RageCoop menu:
+  - **Teleport to Player**: lists online players; teleports next to a player on
+    foot, or puts you into the first free passenger seat of a player's vehicle
+    (teleports nearby if the vehicle is full; waits briefly if it is not streamed).
+  - **Addon Peds**: lists the server's `scripts\RageCoop-addonpeds.json` peds
+    (when connected and the server provides addon peds) and can reset to the
+    normal model.
+- **Voice chat**: let players use RageCoop's built-in voice chat (NAudio +
+  GTA V Push-to-Talk key). Toggle on the Game tab (client `Voice`) and on the My
+  Server tab (server `UseVoice`, default on); the launcher writes the choice on
+  install, launch and connect.
+- **Addon Peds tab** is now a permanent left-menu tab (was hidden behind a My
+  Server button) and has a button to open the AddonPed+ desktop app.
+- Bundled `LemonUI.SHVDN3.dll` (from the RageCoop installer resources) is copied
+  to `scripts\` by the client installer.
+- AddonPed+ script also reads the old `GTACoop-peds.txt` file name.
+
+### Fixed
+- Joining from the Server Browser or server list now installs/updates the RageCoop
+  client, helper script and SHVDN before connecting, so auto-connect and the
+  in-game menus are present.
+- Master-list servers pass their public key to the auto-connect request, so
+  password-protected public servers do not show the direct-connect warning popup.
+- My Server `UseVoice` is now taken from the server settings instead of being
+  hardcoded on.
+- RageCoop Remake version bumped to 3.1.0.
+
+### Not verified here
+- In-game behaviour (automatic connect, Teleport to Player, Addon Peds menu,
+  voice chat) could not be run on this machine; GTA V was not started.
+
 ## 3.0.0 — RageCoop Remake (2026-12-31)
 
 ### Changed

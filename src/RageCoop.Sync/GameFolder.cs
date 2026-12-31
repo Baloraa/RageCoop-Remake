@@ -110,7 +110,9 @@ public static class GameFolder
                          ProbeArchiveEncryption(Path.Combine(folder, "update", "update.rpf")) ==
                          RpfEncryption.Ng,
             HasScriptsFolder = Directory.Exists(Path.Combine(folder, "scripts")),
-            HasGtaCoopClient = RageCoopClient.IsInstalled(folder)
+            // Otomatik bağlanma ve oyun içi menüler için yardımcı script de gerekli.
+            HasGtaCoopClient = RageCoopClient.IsInstalled(folder) &&
+                File.Exists(Path.Combine(folder, "scripts", "RageCoop.Remake.Client.dll"))
         };
 
     /// <summary>

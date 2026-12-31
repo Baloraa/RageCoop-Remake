@@ -17,6 +17,7 @@ public sealed class MyServerTab : UserControl
     private readonly TextBox _password = new();
     private readonly TextBox _motd = new();
     private readonly CheckBox _announce = new();
+    private readonly CheckBox _voice = new();
     private readonly TextBox _token = new();
     private readonly TextBox _relayServer = new();
     private readonly TextBox _shortCode = new();
@@ -104,6 +105,12 @@ public sealed class MyServerTab : UserControl
         _announce.Margin = new Padding(0, 4, 0, 4);
         AddRow(settingsTable, T("Herkese açık listele:"), _announce);
 
+        _voice.Text = T("Sunucuda sesli sohbeti aç (oyun içi bas-konuş)");
+        _voice.AutoSize = true;
+        _voice.Checked = s.VoiceChat;
+        _voice.Margin = new Padding(0, 4, 0, 4);
+        AddRow(settingsTable, T("Sesli sohbet:"), _voice);
+
         // --- saat ayarı: sunucunun varsayılan saati ve gerçek zamanlı seçeneği
         settingsTable.Controls.Add(new Label
         {
@@ -167,7 +174,7 @@ public sealed class MyServerTab : UserControl
         {
             Text = T("Sunucu Ayarları"),
             Dock = DockStyle.Top,
-            Height = 425,
+            Height = 462,
             Padding = new Padding(8)
         };
         var settingsButtons = Ui.Flow(DockStyle.Bottom);
@@ -531,12 +538,13 @@ public sealed class MyServerTab : UserControl
         _weather.SelectedIndex >= 0 && _weather.SelectedIndex < WeatherChoices.Length
             ? WeatherChoices[_weather.SelectedIndex].Value
             : "dynamic",
-        _announce.Checked);
+        _announce.Checked,
+        _voice.Checked);
 
     private readonly record struct MyServerServerInfo(
         string Name, int GamePort, int SyncPort, int MaxClients,
         string Password, string Motd, string Token, string RelayServer, string ShortCode,
-        string TimeMode, int TimeHour, string Weather, bool AnnounceSelf);
+        string TimeMode, int TimeHour, string Weather, bool AnnounceSelf, bool VoiceChat);
 
     private MyServerSettings ToSettings(MyServerServerInfo i)
     {
@@ -556,6 +564,7 @@ public sealed class MyServerTab : UserControl
             TimeHour = i.TimeHour,
             Weather = i.Weather,
             AnnounceSelf = i.AnnounceSelf,
+            VoiceChat = i.VoiceChat,
             DisabledMods = existing.DisabledMods,
             ServerMode = _serverMode.Checked,
             ServerModeRamMb = (int)_ramMb.Value,

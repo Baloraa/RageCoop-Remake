@@ -1,4 +1,4 @@
-# RageCoop Remake v3.0.0
+# RageCoop Remake v3.1.0
 
 GTA V Legacy için arkadaş-arası co-op launcher'ı. Oyun içi senkronizasyon
 **RageCoop** (RAGECOOP-V "Legacy" 1.5.12.15) ile, mod dağıtımı ve sunucu yönetimi
@@ -10,8 +10,17 @@ temalıdır; diller: Türkçe, English, Русский.
 ## Öne çıkanlar
 
 - **Tek tıkla istemci kurulumu**: Oyun sekmesi → *İstemciyi Kur / Güncelle*.
-  Gömülü RageCoop istemcisini `scripts\RageCoop\` altına ve ScriptHookVDotNet
+  Gömülü RageCoop istemcisini `scripts\RageCoop\` altına, yardımcı scripti
+  (`RageCoop.Remake.Client.dll` + LemonUI) `scripts\` altına ve ScriptHookVDotNet
   3.7.0-nightly.219 dosyalarını oyun köküne kurar (mevcut dosyalar `.bak` olarak yedeklenir).
+- **Otomatik bağlanma**: *Bağlan ve Oyna* veya *Sunucumu Başlat ve Gir* dediğinizde
+  oyun açılınca sunucuya kendiliğinden girilir; F9 → Connect'e gerek kalmaz.
+- **Oyun içi F9 menüleri**: **Teleport to Player** (bir oyuncuya ışınlanma; oyuncu
+  araçtaysa ilk boş yan koltuğa geçme) ve **Addon Peds** (sunucunun addon pedlerine
+  geçme, normal modele dönme) RageCoop menüsüne eklenir.
+- **Sesli sohbet**: Oyun sekmesinden ve Sunucum sekmesinden açılır/kapatılır.
+  Oyunda GTA V'deki *Push to Talk* tuşunu (Ayarlar → Klavye/Fare) basılı tutarak konuşun.
+- **Addon Peds sekmesi** sol menüde her zaman görünür; AddonPed+ uygulamasını buradan açabilirsiniz.
 - **RageCoop sunucusu**: Sunucum sekmesinden RageCoop.Server başlatılır; ayarlar
   `Settings.xml` olarak yazılır (port, ad, açıklama, mod, maks. oyuncu, ses,
   hava/saat senkronu, **herkese açık listeleme**).
@@ -48,9 +57,11 @@ temalıdır; diller: Türkçe, English, Русский.
    modlarınızı ekleyin.
 4. *Sunucuyu Başlat ve Gir* (veya *Sunucuyu Başlat*, ardından arkadaşlarınız
    **Sunucular** sekmesinden kısa kod / RC1 kod ile bağlanır).
-5. Oyun açıldığında RageCoop menüsünü **F9** ile açıp **Connect** deyin; sunucu
-   adresi, kullanıcı adı ve şifre hazır gelir. (RageCoop istemcisinde otomatik
-   bağlanma yoktur.)
+5. Oyun açıldığında launcher sunucuya kendiliğinden bağlanır (adres, oyuncu adı,
+   şifre ve sesli sohbet tercihi oyun başlamadan yazılır). İsterseniz **F9** ile
+   RageCoop menüsünü açabilirsiniz: *Teleport to Player*, *Addon Peds* ve
+   *Disconnect* burada. Sesli sohbet açıksa oyunda GTA V'deki *Push to Talk*
+   tuşunu basılı tutarak konuşun.
 
 ## Mod desteği nasıl çalışır?
 

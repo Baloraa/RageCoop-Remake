@@ -23,6 +23,13 @@ public static class Distribution
     /// <summary>Gömülü RageCoop istemcisi (scripts\RageCoop altına kopyalanır).</summary>
     public static string ClientScripts => Path.Combine(Root, "Client", "Scripts", "RageCoop");
 
+    /// <summary>
+    /// scripts\ klasörüne doğrudan kopyalanan script dosyaları:
+    /// LemonUI.SHVDN3.dll ve RageCoop.Remake.Client.dll (otomatik bağlanma +
+    /// oyun içi Teleport / Addon Peds menüleri).
+    /// </summary>
+    public static string ClientScriptsRoot => Path.Combine(Root, "Client", "Scripts");
+
     /// <summary>Gömülü ScriptHookVDotNet 3.7 nightly (oyun köküne kopyalanır).</summary>
     public static string ClientShvdn => Path.Combine(Root, "Client", "Shvdn");
 
@@ -62,6 +69,27 @@ public static class ClientInstaller
             var rel = Path.GetRelativePath(clientSrc, file);
             var target = Path.Combine(gameFolder, "scripts", "RageCoop", rel);
             CopyIfChanged(file, target, alwaysUpdate: true, result, log, "RageCoop istemcisi");
+        }
+
+        // 1b) scripts\ klasörüne doğrudan giden script dosyaları (LemonUI + RageCoop.Remake.Client).
+        var scriptRoot = Distribution.ClientScriptsRoot;
+        if (Directory.Exists(scriptRoot))
+        {
+            var scriptsTarget = Path.Combine(gameFolder, "scripts");
+            Directory.CreateDirectory(scriptsTarget);
+            foreach (var file in Directory.GetFiles(scriptRoot, "*", SearchOption.TopDirectoryOnly))
+            {
+                var name = Path.GetFileName(file);
+                var target = Path.Combine(scriptsTarget, name);
+                // LemonUI kullanıcıda daha yeni sürümdeyse ona dokunma.
+                if (name.Equals("LemonUI.SHVDN3.dll", StringComparison.OrdinalIgnoreCase) &&
+                    !NeedsDependencyUpdate(file, target))
+                {
+                    result.Skipped++;
+                    continue;
+                }
+                CopyIfChanged(file, target, alwaysUpdate: true, result, log, "Oyun scripti");
+            }
         }
 
         // 2) ScriptHookVDotNet 3.7 nightly: oyun kökü
@@ -117,6 +145,24 @@ public static class ClientInstaller
         result.Copied++;
         result.Details.Add(Path.GetFileName(target));
         log?.Invoke($"{label}: {Path.GetFileName(target)} kuruldu");
+    }
+
+    private static bool NeedsDependencyUpdate(string source, string target)
+    {
+        if (!File.Exists(target)) return true;
+        try
+        {
+            var src = System.Diagnostics.FileVersionInfo.GetVersionInfo(source);
+            var dst = System.Diagnostics.FileVersionInfo.GetVersionInfo(target);
+            if (Version.TryParse(src.FileVersion, out var s) &&
+                Version.TryParse(dst.FileVersion, out var d))
+                return s > d;
+            return false;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private static bool HashEqual(string a, string b)

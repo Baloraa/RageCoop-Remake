@@ -242,6 +242,12 @@ public sealed class LauncherSettings
 
     /// <summary>P2P indirmelerinin varsayılan hedef klasörü.</summary>
     public string P2PFolder { get; set; } = "";
+
+    /// <summary>
+    /// Sesli sohbet: RageCoop istemcisinin Voice ayarına ve launcher'ın
+    /// başlattığı sunucunun UseVoice ayarına yazılır (varsayılan açık).
+    /// </summary>
+    public bool VoiceChat { get; set; } = true;
 }
 
 /// <summary>Sunucu listesindeki kayıt.</summary>
@@ -254,6 +260,17 @@ public sealed class ServerEntry
     public string Password { get; set; } = "";
     public string SyncToken { get; set; } = "";
     public bool AutoConnect { get; set; } = true;
+
+    /// <summary>
+    /// RageCoop master listesinden gelen sunucu açık anahtarı (Base64).
+    /// Otomatik bağlanmada şifreli sunucularda uyarı penceresini atlamak için
+    /// kullanılır; diske yazılmaz (sunucu her açılışta yeni anahtar üretebilir).
+    /// </summary>
+    [JsonIgnore]
+    public string PublicKeyModulus { get; set; } = "";
+
+    [JsonIgnore]
+    public string PublicKeyExponent { get; set; } = "";
 
     /// <summary>Sunucular listesinde favori olarak işaretlendi mi? Favoriler üstte listelenir.</summary>
     public bool Favorite { get; set; }

@@ -1,4 +1,4 @@
-# RageCoop Remake v3.0.0
+# RageCoop Remake v3.1.0
 
 Friend-to-friend co-op launcher for GTA V Legacy. In-game sync uses **RageCoop**
 (RAGECOOP-V "Legacy" 1.5.12.15); mod delivery and server management keep all
@@ -10,8 +10,19 @@ Turkish, English, Russian.
 ## Highlights
 
 - **One-click client setup**: Game tab → *Install / update client*. Installs the
-  bundled RageCoop client into `scripts\RageCoop\` and ScriptHookVDotNet
+  bundled RageCoop client into `scripts\RageCoop\`, the launcher helper script
+  (`RageCoop.Remake.Client.dll`, LemonUI) into `scripts\` and ScriptHookVDotNet
   3.7.0-nightly.219 into the game root (existing files are backed up as `.bak`).
+- **Auto-connect**: *Connect and play* / *Start my server and join* now joins the
+  server automatically when the game loads; pressing F9 → Connect is no longer
+  needed. The bundled helper script reads the launcher's request file.
+- **In-game F9 menus**: **Teleport to Player** (jump to a player; takes a free
+  passenger seat if they are driving) and **Addon Peds** (switch to the server's
+  addon peds, reset to normal model) are added to the RageCoop menu.
+- **Voice chat**: toggle on the Game tab and My Server tab. In game hold the
+  GTA V *Push to Talk* key (GTA V Settings → Keyboard/Mouse).
+- **Addon Peds tab** is always visible in the left menu; it can open the
+  AddonPed+ desktop app.
 - **RageCoop server**: started from the My Server tab; settings are written to
   `Settings.xml` (port, name, description, game mode, max players, voice,
   weather/time sync, **public list announce**).
@@ -50,9 +61,11 @@ Turkish, English, Russian.
    and optionally *Announce publicly*; put your mods into the `Addons` folder.
 4. Press *Start server and join* (or *Start server* and let friends join from the
    **Servers** tab by short code / RC1 code).
-5. In game open the RageCoop menu with **F9** and press **Connect**; the server
-   address, username and password are already filled in. (The RageCoop client has
-   no auto-connect.)
+5. When the game opens, the launcher connects to the server automatically
+   (address, username and password are written before launch). You can still
+   press **F9** for the RageCoop menu: *Teleport to Player*, *Addon Peds* and
+   *Disconnect* are there. Hold the GTA V *Push to Talk* key to talk when voice
+   chat is enabled.
 
 ## How mod delivery works
 

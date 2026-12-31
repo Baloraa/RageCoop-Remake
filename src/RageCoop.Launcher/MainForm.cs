@@ -26,8 +26,7 @@ public sealed class MainForm : Form
     private readonly AboutTab _aboutTab = new();
     private readonly P2PTab _p2pTab = new();
     private readonly HudDesignerTab _hudTab = new();
-    private AddonPedsTab? _addonPedsTab;
-    private TabPage? _addonPedsPage;
+    private readonly AddonPedsTab _addonPedsTab = new();
 
     public MainForm()
     {
@@ -79,18 +78,11 @@ public sealed class MainForm : Form
         _componentsTab.ComponentsChanged += _gameTab.RefreshStatus;
     }
 
-    /// <summary>"Sunucum" sekmesindeki Addon Peds düğmesinden ayrı sekmeyi açar.</summary>
+    /// <summary>"Sunucum" sekmesindeki Addon Peds düğmesi ve sol menüdeki Addon Peds sekmesi.</summary>
     public void ShowAddonPedsTab()
     {
-        if (_addonPedsPage == null)
-        {
-            _addonPedsTab = new AddonPedsTab();
-            var tabIndex = Math.Max(0, _tabs.TabPages.Count - 2);
-            _addonPedsPage = AddTab(T("Addon Peds"), _addonPedsTab, tabIndex);
-        }
-
-        _addonPedsTab!.RefreshList();
-        SelectPage(_addonPedsPage);
+        _addonPedsTab.RefreshList();
+        SelectPageByContent(_addonPedsTab);
     }
 
     /// <summary>
@@ -272,6 +264,7 @@ public sealed class MainForm : Form
         AddTab(T("P2P Paylaşım"), _p2pTab);
         AddTab(T("Arayüz Tasarımı"), _hudTab);
         AddTab(T("Tek Oyunculu"), _singleplayerTab);
+        AddTab(T("Addon Peds"), _addonPedsTab);
         AddTab(T("Günlük / Araçlar"), _logTab);
         AddTab(T("Hakkında"), _aboutTab);
 
@@ -320,7 +313,7 @@ public sealed class MainForm : Form
         if (!_pageContent.TryGetValue(page, out var control)) return;
         if (ReferenceEquals(control, _componentsTab)) _componentsTab.OnShown();
         else if (ReferenceEquals(control, _serverBrowserTab)) _serverBrowserTab.OnShown();
-        else if (_addonPedsTab != null && ReferenceEquals(control, _addonPedsTab))
+        else if (ReferenceEquals(control, _addonPedsTab))
             _addonPedsTab.RefreshList();
     }
 
@@ -350,7 +343,7 @@ public sealed class MainForm : Form
         _navBar.Controls.Clear();
         _navButtons.Clear();
 
-        var icons = new[] { "▶", "⚙", "☰", "◎", "⌂", "⇄", "▣", "✦", "✎", "ⓘ" };
+        var icons = new[] { "▶", "⚙", "☰", "◎", "⌂", "⇄", "▣", "✦", "☺", "✎", "ⓘ" };
         var index = 0;
         foreach (TabPage page in _tabs.TabPages)
         {

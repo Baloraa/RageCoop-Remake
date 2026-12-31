@@ -128,7 +128,7 @@ namespace RageCoop.PedSelector
         /// <summary>Desteklenen ped listesi dosya adları (sırayla denenir).</summary>
         private static readonly string[] ListFileNames =
         {
-            "RageCoop-peds.txt", "AddonPedPlus-peds.txt", "peds.txt"
+            "RageCoop-peds.txt", "AddonPedPlus-peds.txt", "GTACoop-peds.txt", "peds.txt"
         };
 
         private static void Log(string message)

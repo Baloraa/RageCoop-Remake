@@ -54,6 +54,9 @@ public sealed class MyServerSettings
     /// <summary>Sunucuyu RageCoop genel master listesinde (masterserver.ragecoop.com) göster.</summary>
     public bool AnnounceSelf { get; set; }
 
+    /// <summary>Sunucuda oyun içi sesli sohbet (RageCoop UseVoice).</summary>
+    public bool VoiceChat { get; set; } = true;
+
     /// <summary>
     /// Otomatik relay için kullanılacak sunucu. "host" veya "host:port"
     /// biçiminde olabilir; boşsa varsayılan olarak bore.pub kullanılır.
@@ -221,7 +224,7 @@ public sealed class MyServer : IDisposable
             AnnounceSelf = s.AnnounceSelf,
             WeatherTimeSync = !string.Equals(s.TimeMode, "off", StringComparison.OrdinalIgnoreCase) ||
                              !string.Equals(s.Weather, "dynamic", StringComparison.OrdinalIgnoreCase),
-            UseVoice = true,
+            UseVoice = s.VoiceChat,
             KickSpamming = true,
             LogLevel = 2,
             UseP2P = false,

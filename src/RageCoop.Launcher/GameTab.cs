@@ -11,6 +11,7 @@ public sealed class GameTab : UserControl
     private readonly Label _launchInfo = new();
     private readonly Button _clientBtn;
     private readonly TextBox _playerName = new();
+    private readonly CheckBox _voiceChat = new();
 
     public GameTab()
     {
@@ -69,7 +70,7 @@ public sealed class GameTab : UserControl
         {
             Text = T("Oyuncu"),
             Dock = DockStyle.Top,
-            Height = 140,
+            Height = 205,
             Padding = new Padding(10, 6, 10, 6)
         };
 
@@ -92,6 +93,23 @@ public sealed class GameTab : UserControl
             Margin = new Padding(4, 2, 4, 0)
         });
 
+        _voiceChat.Text = T("Sesli sohbet (oyun içi bas-konuş)");
+        _voiceChat.AutoSize = true;
+        _voiceChat.Checked = AppEnv.Settings.VoiceChat;
+        _voiceChat.Margin = new Padding(4, 6, 4, 4);
+        _voiceChat.CheckedChanged += (_, _) => OnVoiceChatChanged();
+
+        var playerRow3 = Ui.Flow();
+        playerRow3.Controls.Add(_voiceChat);
+        playerRow3.Controls.Add(new Label
+        {
+            Text = T("Konuşmak için oyunda GTA V'deki Push to Talk tuşunu basılı tutun (Ayarlar > Klavye/Fare)."),
+            AutoSize = true,
+            ForeColor = Color.DimGray,
+            Margin = new Padding(8, 8, 4, 0)
+        });
+
+        playerGroup.Controls.Add(playerRow3);
         playerGroup.Controls.Add(playerRow2);
         playerGroup.Controls.Add(playerRow);
 
@@ -229,6 +247,20 @@ public sealed class GameTab : UserControl
             T("Oyuncu adı kaydedildi: {0}\r\nSunucuya 'Bağlan ve Oyna' dediğinizde bu ad kullanılır.", name));
     }
 
+    private void OnVoiceChatChanged()
+    {
+        AppEnv.Settings.VoiceChat = _voiceChat.Checked;
+        AppEnv.SaveSettings();
+
+        var gameFolder = AppEnv.Settings.GameFolder;
+        if (!string.IsNullOrWhiteSpace(gameFolder) && GameFolder.IsValid(gameFolder))
+            RageCoopClient.ApplyVoice(gameFolder, _voiceChat.Checked, AppEnv.Log);
+
+        AppEnv.Log(_voiceChat.Checked
+            ? "Sesli sohbet açıldı: oyun içinde Push to Talk tuşuyla konuşulur."
+            : "Sesli sohbet kapatıldı.");
+    }
+
     private void InstallClient()
     {
         if (!MainForm.RequireGameFolder(FindForm()!, out var gameFolder)) return;
@@ -236,6 +268,7 @@ public sealed class GameTab : UserControl
         try
         {
             var result = ClientInstaller.InstallClient(gameFolder, AppEnv.Log);
+            RageCoopClient.ApplyVoice(gameFolder, AppEnv.Settings.VoiceChat, AppEnv.Log);
             Ui.Info(FindForm()!,
                 T("İstemci kurulumu tamam.\r\n\r\nKopyalanan: {0}\r\nAtlanan: {1}", result.Copied, result.Skipped));
             RefreshStatus();
@@ -306,6 +339,10 @@ public sealed class GameTab : UserControl
 
         try
         {
+            // Normal başlatmada eski bir otomatik bağlanma isteği kalmasın;
+            // sesli sohbet tercihi de istemci ayarına yazılsın.
+            RageCoopClient.ClearAutoConnectRequest(gameFolder, AppEnv.Log);
+            RageCoopClient.ApplyVoice(gameFolder, AppEnv.Settings.VoiceChat, AppEnv.Log);
             GameLauncher.Launch(gameFolder, AppEnv.Settings.LaunchExe, AppEnv.Log);
         }
         catch (Exception ex)

@@ -64,16 +64,23 @@ public sealed class RageCoopServerSettings
 
 /// <summary>
 /// RageCoop.Client'in okuduğu istemci ayar dosyasını (scripts\RageCoop\Data\
-/// RageCoop.Client.Settings.xml) yazar. RageCoop menüsü F9 ile açılır; kayıtlı
-/// sunucu adresi menüdeki "Connect" için hazır gelir.
+/// RageCoop.Client.Settings.xml) yazar. Launcher ayrıca otomatik bağlanma
+/// isteği bırakır; oyundaki RageCoop.Remake.Client scripti bu isteği okuyup
+/// bağlantıyı kendiliğinden başlatır (F9 > Connect'e gerek kalmaz).
 /// </summary>
 public static class RageCoopClient
 {
     public static string ClientDir(string gameFolder) =>
         Path.Combine(gameFolder, "scripts", "RageCoop");
 
+    public static string DataDir(string gameFolder) =>
+        Path.Combine(ClientDir(gameFolder), "Data");
+
     public static string SettingsPath(string gameFolder) =>
-        Path.Combine(ClientDir(gameFolder), "Data", "RageCoop.Client.Settings.xml");
+        Path.Combine(DataDir(gameFolder), "RageCoop.Client.Settings.xml");
+
+    public static string AutoConnectPath(string gameFolder) =>
+        Path.Combine(DataDir(gameFolder), AutoConnectRequest.FileName);
 
     public static bool IsInstalled(string gameFolder) =>
         File.Exists(Path.Combine(ClientDir(gameFolder), "RageCoop.Client.dll"));
@@ -93,7 +100,18 @@ public static class RageCoopClient
                 Set(root, "MasterServer", "https://masterserver.ragecoop.com/");
             },
             log,
-            $"RageCoop istemci ayarları yazıldı: {address} (oyunda F9 > Connect).");
+            $"RageCoop istemci ayarları yazıldı: {address}.");
+    }
+
+    /// <summary>Yalnızca sesli sohbet ayarını yazar (dosya yoksa güvenle oluşturur).</summary>
+    public static void ApplyVoice(string gameFolder, bool enabled, Action<string>? log = null)
+    {
+        Modify(gameFolder,
+            root => Set(root, "Voice", enabled ? "true" : "false"),
+            log,
+            enabled
+                ? "Sesli sohbet istemcide açıldı (oyun içinde Push to Talk tuşu)."
+                : "Sesli sohbet istemcide kapatıldı.");
     }
 
     public static void SetUsername(string gameFolder, string username, Action<string>? log = null)
@@ -102,11 +120,40 @@ public static class RageCoopClient
             $"Oyuncu adı RageCoop istemci ayarlarına yazıldı: {username}");
     }
 
+    /// <summary>
+    /// Otomatik bağlanma isteğini yazar. Oyun açıldığında RageCoop.Remake.Client
+    /// scripti bu dosyayı okuyup sunucuya kendiliğinden bağlanır.
+    /// </summary>
+    public static void WriteAutoConnectRequest(
+        string gameFolder, string username, string password, string host, int port,
+        string? publicKeyModulus = null, string? publicKeyExponent = null,
+        Action<string>? log = null)
+    {
+        var request = new AutoConnectRequest
+        {
+            Address = $"{host}:{port}",
+            Username = username ?? "",
+            Password = password ?? "",
+            PublicKeyModulus = publicKeyModulus ?? "",
+            PublicKeyExponent = publicKeyExponent ?? "",
+            ExpiresUtc = DateTime.UtcNow.Add(AutoConnectRequest.DefaultLifetime)
+        };
+        AutoConnectRequest.Write(AutoConnectPath(gameFolder), request);
+        log?.Invoke(
+            $"Otomatik bağlanma hazır: {request.Address} (oyun açılınca sunucuya otomatik girilir).");
+    }
+
+    public static void ClearAutoConnectRequest(string gameFolder, Action<string>? log = null)
+    {
+        AutoConnectRequest.Delete(AutoConnectPath(gameFolder));
+    }
+
     public static void ClearLastServer(string gameFolder, Action<string>? log = null)
     {
+        ClearAutoConnectRequest(gameFolder);
         if (!File.Exists(SettingsPath(gameFolder))) return;
         Modify(gameFolder, root => Set(root, "LastServerAddress", ""), log,
-            "RageCoop kayıtlı sunucu adresi temizlendi.");
+            "RageCoop kayıtlı sunucu adresi ve otomatik bağlanma isteği temizlendi.");
     }
 
     private static void Modify(string gameFolder, Action<XElement> change, Action<string>? log, string okMessage)

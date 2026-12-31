@@ -28,6 +28,8 @@ public sealed record DiscoveredServer
     public string Country { get; init; } = "";
     public bool UseP2P { get; init; }
     public bool UseZeroTier { get; init; }
+    public string PublicKeyModulus { get; init; } = "";
+    public string PublicKeyExponent { get; init; } = "";
     public DateTime LastSeenUtc { get; init; } = DateTime.UtcNow;
 
     public string Address => Host.Contains(':') ? $"[{Host}]:{GamePort}" : $"{Host}:{GamePort}";
@@ -254,6 +256,8 @@ public static class ServerBrowserDiscovery
                     Country = GetStringFlex(item, "country") ?? "",
                     UseP2P = GetBoolFlex(item, "useP2P"),
                     UseZeroTier = GetBoolFlex(item, "useZT") || GetBoolFlex(item, "useZeroTier"),
+                    PublicKeyModulus = GetStringFlex(item, "publicKeyModulus") ?? "",
+                    PublicKeyExponent = GetStringFlex(item, "publicKeyExponent") ?? "",
                     LastSeenUtc = DateTime.UtcNow
                 });
             }

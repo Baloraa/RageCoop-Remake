@@ -24,6 +24,11 @@ Their licenses apply to those components.
 ## OpenIV.asi (bundled in `Distribution\Components`)
 - Used to load the `mods\` folder. See its upstream project for license terms.
 
+## LemonUI — MIT License
+- Project: https://github.com/justalemon/LemonUI
+- Bundled file: `Distribution\Client\Scripts\LemonUI.SHVDN3.dll`
+  (same build as the RageCoop installer resources).
+
 ## AddonPed+ (built from this repository)
 - ScriptHookVDotNet script and desktop editor included under `AddonPedPlus\`.
 
