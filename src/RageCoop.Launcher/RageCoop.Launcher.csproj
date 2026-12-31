@@ -1,0 +1,67 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>RageCoop.Launcher</AssemblyName>
+    <RootNamespace>RageCoop.Remake</RootNamespace>
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+    <Version>3.0.0</Version>
+    <AssemblyVersion>3.0.0.0</AssemblyVersion>
+    <FileVersion>3.0.0.0</FileVersion>
+    <AssemblyTitle>RageCoop Remake</AssemblyTitle>
+    <Product>RageCoop Remake</Product>
+    <Description>GTA V mod ve sunucu yöneticisi (RageCoop) - Türkçe/İngilizce/Rusça</Description>
+    <Company>RageCoop Remake</Company>
+    <Copyright>© 2026 RageCoop Remake</Copyright>
+  </PropertyGroup>
+
+  <!-- WPF kabuğu aynı sayfaları ve temayı kullanabilsin. -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="RageCoop.Launcher.Wpf" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\RageCoop.Sync\RageCoop.Sync.csproj" />
+    <ProjectReference Include="..\RageCoop.SyncServer\RageCoop.SyncServer.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <!-- Sunucu Tarayıcı: RageCoop ile aynı Lidgren discovery protokolü -->
+  <ItemGroup>
+    <Reference Include="Lidgren.Network.MultiTarget">
+      <HintPath>..\..\vendor\Distribution\Scripts\Lidgren.Network.MultiTarget.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+
+  <!-- Avatar (Hakkında sekmesi) uygulamanın içine gömülür -->
+  <ItemGroup>
+    <None Remove="Assets\logo.png" />
+    <EmbeddedResource Include="Assets\logo.png" />
+    <None Remove="Assets\avatar.png" />
+    <EmbeddedResource Include="Assets\avatar.png" />
+    <None Remove="Assets\tester.png" />
+    <EmbeddedResource Include="Assets\tester.png" />
+  </ItemGroup>
+
+  <!-- Dağıtım dosyalarını (RageCoop sunucu/istemci + SyncServer) çıktı klasörüne kopyala -->
+  <Target Name="CopyDistribution" AfterTargets="Build">
+    <ItemGroup>
+      <DistAllFiles Include="$(MSBuildThisFileDirectory)..\..\vendor\Distribution\**\*" />
+      <SyncServerOut Include="$(MSBuildThisFileDirectory)..\RageCoop.SyncServer\bin\$(Configuration)\net8.0\**\*" />
+    </ItemGroup>
+
+    <Copy SourceFiles="@(DistAllFiles)"
+          DestinationFiles="@(DistAllFiles->'$(OutDir)Distribution\%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(SyncServerOut)"
+          DestinationFiles="@(SyncServerOut->'$(OutDir)Distribution\SyncServer\%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+  </Target>
+
+</Project>

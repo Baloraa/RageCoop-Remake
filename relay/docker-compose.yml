@@ -1,4 +1,4 @@
-# GTACoop Remake — self-hosted relay (bore server)
+# RageCoop Remake — self-hosted relay (bore server)
 #
 # The launcher's automatic relay uses a public bore server by default. If you
 # prefer your own VPS, run this file there and put your host name (or
@@ -12,7 +12,7 @@
 services:
   relay:
     image: ekzhang/bore:latest
-    container_name: gtacoop-relay
+    container_name: ragecoop-relay
     restart: unless-stopped
     command: ["server", "--min-port", "1024"]
     ports:

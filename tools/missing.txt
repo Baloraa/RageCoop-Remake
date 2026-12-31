@@ -74,7 +74,7 @@ USED 861 MISSING 286
 'Eklenti(ler) Plugins klasörüne eklendi.\r\nSunucuyu yeniden başlatınca yüklenecek (ayarlar otomatik güncellenir).' <- MyServerTab.cs
 'Eylem' <- HudDesignerTab.cs
 'Eşe bağlanılamadı:\r\n' <- P2PTab.cs
-"GTACoop Remake, GTACoop (GTACoOp) açık kaynak projesini temel alan, GNU GPL v3 lisanslı ücretsiz bir araçtır; kaynak kodu GitHub'da açıktır.\r\nRockstar Games / Take-Two Interactive ile bağlantılı değildir; resmî bir ürün değildir. Orijinal GTA V gerektirir.\r\nÜcretsizdir: satılamaz, ticari amaçla dağıtılamaz." <- AboutTab.cs
+"RageCoop Remake, RageCoop (RageCoop) açık kaynak projesini temel alan, GNU GPL v3 lisanslı ücretsiz bir araçtır; kaynak kodu GitHub'da açıktır.\r\nRockstar Games / Take-Two Interactive ile bağlantılı değildir; resmî bir ürün değildir. Orijinal GTA V gerektirir.\r\nÜcretsizdir: satılamaz, ticari amaçla dağıtılamaz." <- AboutTab.cs
 'Geliştirici: Reelone' <- AboutTab.cs
 'Geri Al' <- Theme.cs
 'Geri yükleme başarısız:\r\n' <- ComponentsTab.cs,LogTab.cs
@@ -104,7 +104,7 @@ USED 861 MISSING 286
 'Kapat ve varsayılana dön' <- HudDesignerTab.cs
 'Katıl ve indir' <- P2PTab.cs
 'Kaydet ve Oyuna Uygula' <- HudDesignerTab.cs
-"Kendi GTACoOp sunucunuzu burada yönetin. Addons klasörüne eklediğiniz her şey, sunucuya bağlanan oyunculara otomatik iner.\r\nSunucu modları oyuncuların oyununa yalnızca oynarken kurulur. Arkadaşlarınız 'Sunucular' sekmesinden bağlanır." <- MyServerTab.cs
+"Kendi RageCoop sunucunuzu burada yönetin. Addons klasörüne eklediğiniz her şey, sunucuya bağlanan oyunculara otomatik iner.\r\nSunucu modları oyuncuların oyununa yalnızca oynarken kurulur. Arkadaşlarınız 'Sunucular' sekmesinden bağlanır." <- MyServerTab.cs
 'Kes' <- Theme.cs
 'Klasör açılamadı:\r\n' <- ComponentsTab.cs
 'Klasör eklenemedi:\r\n' <- MyServerTab.cs
@@ -193,7 +193,7 @@ USED 861 MISSING 286
 "Sunucu listesine sunucu ekleyin (arkadaşınızın IP'si veya kendi sunucunuz), seçip 'Bağlan ve Oyna'ya basın.\r\nSunucunun tüm modları (araç/ped paketleri, scriptler, ASI eklentileri) otomatik indirilir ve yalnızca siz oynarken kurulu kalır; oyundan çıkınca kaldırılır." <- ServersTab.cs
 'Sunucu mod klasörü henüz yok. Önce Sunucum sekmesinde mod ekleyin.' <- P2PTab.cs
 'Sunucu modu başlatılamadı:\r\n' <- MyServerTab.cs
-"Sunucu modu bileşeni bulunamadı:\r\ntools\\\\ServerHost\\\\GTACoop.ServerHost.exe\r\n\r\nLauncher'ı yeniden kurun." <- MyServerTab.cs
+"Sunucu modu bileşeni bulunamadı:\r\ntools\\\\ServerHost\\\\RageCoop.ServerHost.exe\r\n\r\nLauncher'ı yeniden kurun." <- MyServerTab.cs
 'Sunucu modu zaten çalışıyor.' <- MyServerTab.cs
 "Sunucu modu, sunucuyu launcher'dan ve oyundan bağımsız çalıştırır: bu pencereyi kapatabilir, oyuna girmeyebilirsin. " <- MyServerTab.cs
 "Sunucu modu: etkin ama çalışmıyor (başlatmak için 'Sunucu modunu başlat')." <- MyServerTab.cs

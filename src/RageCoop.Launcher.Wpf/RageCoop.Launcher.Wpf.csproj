@@ -1,0 +1,59 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    RageCoop Remake - WPF launcher.
+    Launcher logic sources are compiled into this executable so its public
+    filename remains RageCoop.Launcher.exe. Some existing tabs are still hosted
+    through WindowsFormsHost and must be ported to native WPF in later steps.
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <!-- Eski sekmeler WPF sayfalarına taşınana kadar WindowsFormsHost kullanılır. -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <RootNamespace>RageCoop.Remake.Wpf</RootNamespace>
+    <AssemblyName>RageCoop.Launcher</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>..\RageCoop.Launcher\Assets\app.ico</ApplicationIcon>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Version>3.0.0</Version>
+    <AssemblyVersion>3.0.0.0</AssemblyVersion>
+    <FileVersion>3.0.0.0</FileVersion>
+    <!-- Tek dosya yayin: SelfUpdater yalnizca RageCoop.Launcher.exe dosyasini
+         degistirdigi icin uygulama kodu da o exe'nin icinde olmali. -->
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <DebugType>none</DebugType>
+    <AssemblyTitle>RageCoop Remake</AssemblyTitle>
+  </PropertyGroup>
+  <!-- WPF'in varsayılan implicit using listesinde System.IO yok; WinForms
+       kaynakları Path/File/Directory/Stream kullandığı için burada eklenir. -->
+  <ItemGroup>
+    <Using Include="System.IO" />
+  </ItemGroup>
+
+  <!-- Reuse the existing launcher logic in this EXE so the public executable
+       stays RageCoop.Launcher.exe and the self-updater still replaces one EXE. -->
+  <ItemGroup>
+    <Compile Include="..\RageCoop.Launcher\**\*.cs"
+             Exclude="..\RageCoop.Launcher\Program.cs;..\RageCoop.Launcher\bin\**\*;..\RageCoop.Launcher\obj\**\*"
+             Link="Legacy\%(RecursiveDir)%(Filename)%(Extension)" />
+    <ProjectReference Include="..\RageCoop.Sync\RageCoop.Sync.csproj" />
+    <ProjectReference Include="..\RageCoop.SyncServer\RageCoop.SyncServer.csproj" ReferenceOutputAssembly="false" />
+    <Reference Include="Lidgren.Network.MultiTarget">
+      <HintPath>..\..\vendor\Distribution\Scripts\Lidgren.Network.MultiTarget.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <None Remove="..\RageCoop.Launcher\Assets\logo.png" />
+    <EmbeddedResource Include="..\RageCoop.Launcher\Assets\logo.png" Link="Assets\logo.png" />
+    <None Remove="..\RageCoop.Launcher\Assets\avatar.png" />
+    <EmbeddedResource Include="..\RageCoop.Launcher\Assets\avatar.png" Link="Assets\avatar.png" />
+    <None Remove="..\RageCoop.Launcher\Assets\tester.png" />
+    <EmbeddedResource Include="..\RageCoop.Launcher\Assets\tester.png" Link="Assets\tester.png" />
+  </ItemGroup>
+
+</Project>

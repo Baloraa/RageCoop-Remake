@@ -19,9 +19,9 @@ $root = Split-Path $PSScriptRoot -Parent
 $dist = Join-Path $root "dist"
 $out = Join-Path $dist "AddonPedPlus"
 $oivDir = Join-Path $dist ".addonpedplus-oiv"
-$appProject = Join-Path $root "src\GTACoop.PedSelector.App\GTACoop.PedSelector.App.csproj"
-$scriptProject = Join-Path $root "src\GTACoOp.PedSelector\GTACoOp.PedSelector.csproj"
-$scriptDll = Join-Path $root "src\GTACoOp.PedSelector\bin\Release\net48\AddonPedPlus.dll"
+$appProject = Join-Path $root "src\RageCoop.PedSelector.App\RageCoop.PedSelector.App.csproj"
+$scriptProject = Join-Path $root "src\RageCoop.PedSelector\RageCoop.PedSelector.csproj"
+$scriptDll = Join-Path $root "src\RageCoop.PedSelector\bin\Release\net48\AddonPedPlus.dll"
 
 Write-Host "== AddonPed+ paketleme ==" -ForegroundColor Cyan
 
@@ -76,7 +76,7 @@ Copy-Item (Join-Path $root "ADDONPEDPLUS-OKUBENI.txt") (Join-Path $out "OKUBENI.
 
 # 4) OIV — araci calistirarak uret (ayri klasorde, kilit sorunu olmasin)
 if ([string]::IsNullOrWhiteSpace($PackDir)) {
-    $PackDir = Join-Path $env:LOCALAPPDATA "GTACoop Ped Selector\peds\paket"
+    $PackDir = Join-Path $env:LOCALAPPDATA "RageCoop Ped Selector\peds\paket"
 }
 $PackDir = (Resolve-Path -LiteralPath $PackDir).Path
 

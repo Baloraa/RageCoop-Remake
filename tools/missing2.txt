@@ -29,13 +29,13 @@ USED 861 MISSING 118
 'Eklenti eklenemedi:\r\n' <- MyServerTab.cs
 'Eklenti(ler) Plugins klasörüne eklendi.\r\nSunucuyu yeniden başlatınca yüklenecek (ayarlar otomatik güncellenir).' <- MyServerTab.cs
 'Eşe bağlanılamadı:\r\n' <- P2PTab.cs
-"GTACoop Remake, GTACoop (GTACoOp) açık kaynak projesini temel alan, GNU GPL v3 lisanslı ücretsiz bir araçtır; kaynak kodu GitHub'da açıktır.\r\nRockstar Games / Take-Two Interactive ile bağlantılı değildir; resmî bir ürün değildir. Orijinal GTA V gerektirir.\r\nÜcretsizdir: satılamaz, ticari amaçla dağıtılamaz." <- AboutTab.cs
+"RageCoop Remake, RageCoop (RageCoop) açık kaynak projesini temel alan, GNU GPL v3 lisanslı ücretsiz bir araçtır; kaynak kodu GitHub'da açıktır.\r\nRockstar Games / Take-Two Interactive ile bağlantılı değildir; resmî bir ürün değildir. Orijinal GTA V gerektirir.\r\nÜcretsizdir: satılamaz, ticari amaçla dağıtılamaz." <- AboutTab.cs
 'Geri yükleme başarısız:\r\n' <- ComponentsTab.cs,LogTab.cs
 'Geri yükleme tamamlandı.\r\nNot: Sunucu modlarının dlclist girdileri bu yedekteki duruma döner.' <- LogTab.cs
 'Geri yükleme yalnızca GTA V kapalıyken yapılabilir.\r\nKalıntı temizliği; sunuculardan kurulmuş tüm eklentileri (script, ASI, dlc paketi) kaldırır — kendi modlarınıza dokunmaz.' <- LogTab.cs
 'Güncelleme kurulamadı:\r\n' <- AboutTab.cs
 'Henüz sunucu modu günlüğü yok.\r\n{0}' <- MyServerTab.cs
-"Kendi GTACoOp sunucunuzu burada yönetin. Addons klasörüne eklediğiniz her şey, sunucuya bağlanan oyunculara otomatik iner.\r\nSunucu modları oyuncuların oyununa yalnızca oynarken kurulur. Arkadaşlarınız 'Sunucular' sekmesinden bağlanır." <- MyServerTab.cs
+"Kendi RageCoop sunucunuzu burada yönetin. Addons klasörüne eklediğiniz her şey, sunucuya bağlanan oyunculara otomatik iner.\r\nSunucu modları oyuncuların oyununa yalnızca oynarken kurulur. Arkadaşlarınız 'Sunucular' sekmesinden bağlanır." <- MyServerTab.cs
 'Klasör açılamadı:\r\n' <- ComponentsTab.cs
 'Klasör eklenemedi:\r\n' <- MyServerTab.cs
 'Klasör zip olarak kaydedildi:\r\n{0}' <- P2PTab.cs
@@ -78,7 +78,7 @@ USED 861 MISSING 118
 'Sunucu discovery yanıtı vermedi. Yine de doğrudan bağlanılsın mı?\r\n' <- ServerBrowserTab.cs
 "Sunucu listesine sunucu ekleyin (arkadaşınızın IP'si veya kendi sunucunuz), seçip 'Bağlan ve Oyna'ya basın.\r\nSunucunun tüm modları (araç/ped paketleri, scriptler, ASI eklentileri) otomatik indirilir ve yalnızca siz oynarken kurulu kalır; oyundan çıkınca kaldırılır." <- ServersTab.cs
 'Sunucu modu başlatılamadı:\r\n' <- MyServerTab.cs
-"Sunucu modu bileşeni bulunamadı:\r\ntools\\\\ServerHost\\\\GTACoop.ServerHost.exe\r\n\r\nLauncher'ı yeniden kurun." <- MyServerTab.cs
+"Sunucu modu bileşeni bulunamadı:\r\ntools\\\\ServerHost\\\\RageCoop.ServerHost.exe\r\n\r\nLauncher'ı yeniden kurun." <- MyServerTab.cs
 'Sunucu yedeği alınamadı:\r\n' <- MyServerTab.cs
 "Sunucu yedeği geri yüklendi ({0} dosya).\r\n{1}\r\n\r\nAyarların etkin olması için launcher'ı yeniden başlatın." <- MyServerTab.cs
 'Sunucu yedeği kaydedildi:\r\n{0}\r\n\r\nŞifre ve sync token yedeğe yazılmaz; geri yükledikten sonra yeniden girin.' <- MyServerTab.cs

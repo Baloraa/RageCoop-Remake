@@ -1,6 +1,6 @@
 # Self-hosted relay
 
-GTACoop Remake can connect players without port forwarding by tunnelling the
+RageCoop Remake can connect players without port forwarding by tunnelling the
 game and sync ports through a relay. By default it uses the public
 `bore.pub` relay. If you would rather not send traffic through a shared
 service, run your own relay on a small VPS.

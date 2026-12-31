@@ -1,22 +1,23 @@
-# Derleme çıktıları
+# Build output
 dist/
 bin/
 obj/
 publish/
 .vs/
 
-# Kullanıcı/yerel dosyalar
+# User/local files
 *.user
 *.log
-.gtacoop-scan-cache.json
+.ragecoop-scan-cache.json
 settings.json
 Thumbs.db
 desktop.ini
 
-# Geçici
+# Temporary / scratch
+.tmp/
 *.tmp
 *.bak
 
-# Yerel derleme referansı (GTA V'den kopyalanır; paylaşılmaz)
+# Local build reference (copied from GTA V; not shared)
 vendor/Build/
 refs/

@@ -1,11 +1,11 @@
-# GTACoop testleri
+# RageCoop testleri
 
 Bu depoda NuGet test framework'ü gerektirmeyen küçük bir güvenlik smoke-test projesi bulunur.
 
 Windows veya .NET 8 SDK yüklü bir geliştirme makinesinde depo kökünden çalıştırın:
 
 ```powershell
-dotnet run --project .\tests\GTACoop.Sync.SmokeTests\GTACoop.Sync.SmokeTests.csproj
+dotnet run --project .\tests\RageCoop.Sync.SmokeTests\RageCoop.Sync.SmokeTests.csproj
 ```
 
 Testler; manifest yolları, Windows aygıt adları, SHA-256/uzunluk metaverisi, yinelenen dosya yolları,

@@ -21,10 +21,10 @@ jobs:
           dotnet-version: 8.0.x
 
       - name: Restore solution
-        run: dotnet restore GTACoopRemake.sln
+        run: dotnet restore RageCoopRemake.sln
 
       - name: Build Release
-        run: dotnet build GTACoopRemake.sln --configuration Release --no-restore
+        run: dotnet build RageCoopRemake.sln --configuration Release --no-restore
 
       - name: Run security smoke tests
-        run: dotnet run --project tests/GTACoop.Sync.SmokeTests/GTACoop.Sync.SmokeTests.csproj --configuration Release --no-build
+        run: dotnet run --project tests/RageCoop.Sync.SmokeTests/RageCoop.Sync.SmokeTests.csproj --configuration Release --no-build
