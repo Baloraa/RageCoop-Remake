@@ -1,4 +1,4 @@
-# RageCoop Remake v3.1.0
+# RageCoop Remake v3.2.0
 
 Friend-to-friend co-op launcher for GTA V Legacy. In-game sync uses **RageCoop**
 (RAGECOOP-V "Legacy" 1.5.12.15); mod delivery and server management keep all
@@ -16,11 +16,16 @@ Turkish, English, Russian.
 - **Auto-connect**: *Connect and play* / *Start my server and join* now joins the
   server automatically when the game loads; pressing F9 → Connect is no longer
   needed. The bundled helper script reads the launcher's request file.
-- **In-game F9 menus**: **Teleport to Player** (jump to a player; takes a free
-  passenger seat if they are driving) and **Addon Peds** (switch to the server's
-  addon peds, reset to normal model) are added to the RageCoop menu.
+- **In-game F9 menus**: **Teleport to Player** (jump to a player, distance shown;
+  takes a free passenger seat if they are driving), **Addon Peds** (switch to the
+  server's addon peds, reset to normal model), **Voice Chat** (on/off, Push-to-Talk
+  key, incoming voice volume) and **Display** (player names, talking indicator,
+  download progress, info HUD) are added to the RageCoop menu.
 - **Voice chat**: toggle on the Game tab and My Server tab. In game hold the
-  GTA V *Push to Talk* key (GTA V Settings → Keyboard/Mouse).
+  GTA V *Push to Talk* key (GTA V Settings → Keyboard/Mouse) or a custom key.
+  A `TALKING` indicator and `[TALKING]` markers show who is speaking.
+- **Download HUD**: while server files download, shows file size (KB/MB),
+  percent and speed. Optional **Info HUD** shows FPS, speed and coordinates.
 - **Addon Peds tab** is always visible in the left menu; it can open the
   AddonPed+ desktop app.
 - **RageCoop server**: started from the My Server tab; settings are written to
@@ -63,9 +68,9 @@ Turkish, English, Russian.
    **Servers** tab by short code / RC1 code).
 5. When the game opens, the launcher connects to the server automatically
    (address, username and password are written before launch). You can still
-   press **F9** for the RageCoop menu: *Teleport to Player*, *Addon Peds* and
-   *Disconnect* are there. Hold the GTA V *Push to Talk* key to talk when voice
-   chat is enabled.
+   press **F9** for the RageCoop menu: *Teleport to Player*, *Addon Peds*,
+   *Voice Chat*, *Display* and *Disconnect* are there. Hold the GTA V
+   *Push to Talk* key (or your custom key) to talk when voice chat is enabled.
 
 ## How mod delivery works
 

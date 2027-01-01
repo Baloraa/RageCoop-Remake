@@ -22,13 +22,14 @@ public static class ClientSettingsEditor
         string password, bool autoConnect, bool lowDesync = false,
         string? fallbackHost = null, int fallbackPort = 0,
         Action<string>? log = null, bool voice = true,
-        string? publicKeyModulus = null, string? publicKeyExponent = null)
+        string? publicKeyModulus = null, string? publicKeyExponent = null,
+        string? serverVersion = null)
     {
         RageCoopClient.WriteSettings(gameFolder, username, password, host, port, voice, log);
         if (autoConnect)
         {
             RageCoopClient.WriteAutoConnectRequest(gameFolder, username, password, host, port,
-                publicKeyModulus, publicKeyExponent, log);
+                publicKeyModulus, publicKeyExponent, serverVersion, log);
         }
         else
         {

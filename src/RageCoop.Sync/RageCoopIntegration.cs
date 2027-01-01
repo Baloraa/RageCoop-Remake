@@ -127,7 +127,7 @@ public static class RageCoopClient
     public static void WriteAutoConnectRequest(
         string gameFolder, string username, string password, string host, int port,
         string? publicKeyModulus = null, string? publicKeyExponent = null,
-        Action<string>? log = null)
+        string? serverVersion = null, Action<string>? log = null)
     {
         var request = new AutoConnectRequest
         {
@@ -136,6 +136,7 @@ public static class RageCoopClient
             Password = password ?? "",
             PublicKeyModulus = publicKeyModulus ?? "",
             PublicKeyExponent = publicKeyExponent ?? "",
+            ServerVersion = serverVersion ?? "",
             ExpiresUtc = DateTime.UtcNow.Add(AutoConnectRequest.DefaultLifetime)
         };
         AutoConnectRequest.Write(AutoConnectPath(gameFolder), request);

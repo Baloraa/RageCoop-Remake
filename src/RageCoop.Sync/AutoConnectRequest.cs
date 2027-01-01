@@ -19,7 +19,7 @@ namespace RageCoop.Sync;
 public sealed class AutoConnectRequest
 {
     public const string FileName = "RageCoop.Remake.AutoConnect.txt";
-    public const int FormatVersion = 1;
+    public const int FormatVersion = 2;
     public static readonly TimeSpan DefaultLifetime = TimeSpan.FromMinutes(15);
 
     public string Address { get; set; } = "";
@@ -27,6 +27,12 @@ public sealed class AutoConnectRequest
     public string Password { get; set; } = "";
     public string PublicKeyModulus { get; set; } = "";
     public string PublicKeyExponent { get; set; } = "";
+
+    /// <summary>
+    /// Sunucunun RageCoop sürümü (ör. "1.5.4.7"). İstemci, sunucunun kabul
+    /// ettiği sürüm damgasını gönderebilsin diye launcher tarafından doldurulur.
+    /// </summary>
+    public string ServerVersion { get; set; } = "";
     public DateTime ExpiresUtc { get; set; } = DateTime.UtcNow.Add(DefaultLifetime);
 
     public bool IsExpired => DateTime.UtcNow > ExpiresUtc;
@@ -42,6 +48,7 @@ public sealed class AutoConnectRequest
         sb.Append("password=").Append(EncodeText(Password ?? "")).Append('\n');
         sb.Append("modulus=").Append(EncodeText(PublicKeyModulus ?? "")).Append('\n');
         sb.Append("exponent=").Append(EncodeText(PublicKeyExponent ?? "")).Append('\n');
+        sb.Append("serverversion=").Append(EncodeText(ServerVersion ?? "")).Append('\n');
         return sb.ToString();
     }
 
@@ -72,7 +79,8 @@ public sealed class AutoConnectRequest
             Username = DecodeText(Get(values, "username")),
             Password = DecodeText(Get(values, "password")),
             PublicKeyModulus = DecodeText(Get(values, "modulus")),
-            PublicKeyExponent = DecodeText(Get(values, "exponent"))
+            PublicKeyExponent = DecodeText(Get(values, "exponent")),
+            ServerVersion = DecodeText(Get(values, "serverversion"))
         };
 
         if (values.TryGetValue("expires", out var expiresText) &&

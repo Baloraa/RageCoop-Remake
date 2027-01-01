@@ -305,6 +305,7 @@ public sealed class ServersTab : UserControl
             if (entry.AutoConnect) existing.AutoConnect = true;
             if (!string.IsNullOrWhiteSpace(entry.PublicKeyModulus)) existing.PublicKeyModulus = entry.PublicKeyModulus;
             if (!string.IsNullOrWhiteSpace(entry.PublicKeyExponent)) existing.PublicKeyExponent = entry.PublicKeyExponent;
+            if (!string.IsNullOrWhiteSpace(entry.ServerVersion)) existing.ServerVersion = entry.ServerVersion;
             AppEnv.SaveSettings();
             return existing;
         }
@@ -805,6 +806,37 @@ public sealed class ServersTab : UserControl
             return;
         }
 
+        // RageCoop'un genel (master) sunucularında mod senkronizasyon sunucusu
+        // yoktur. Sync portu boş/yanlışsa veya port kapalıysa 15 saniyelik
+        // zaman aşımını beklemeden doğrudan modsuz bağlantıya geç.
+        if (!sel.UsesRelay && string.IsNullOrWhiteSpace(sel.ShortCode) &&
+            !LocalAddresses.IsLocalAddress(sel.Host) && !LocalAddresses.IsSameSubnet(sel.Host))
+        {
+            var syncReachable = false;
+            if (sel.SyncPort is > 0 and <= 65535)
+            {
+                try
+                {
+                    using var probe = new TcpClient();
+                    using var probeCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(1500));
+                    await probe.ConnectAsync(sel.Host, sel.SyncPort, probeCts.Token);
+                    syncReachable = true;
+                }
+                catch
+                {
+                    syncReachable = false;
+                }
+            }
+
+            if (!syncReachable)
+            {
+                AppEnv.Log($"{sel.Name}: mod senkronizasyon sunucusu yok " +
+                           $"({sel.Host}:{sel.SyncPort}); modsuz bağlantıya geçiliyor.");
+                await ConnectGameOnlyAsync(sel, launch);
+                return;
+            }
+        }
+
         _busy = true;
         _connectBtn.Enabled = false;
         _endSessionBtn.Enabled = false;
@@ -1067,7 +1099,8 @@ public sealed class ServersTab : UserControl
                 lowDesync: AppEnv.Settings.LowDesyncProfile,
                 fallbackHost: fallbackHost, fallbackPort: fallbackPort, log: AppEnv.Log,
                 voice: AppEnv.Settings.VoiceChat,
-                publicKeyModulus: sel.PublicKeyModulus, publicKeyExponent: sel.PublicKeyExponent);
+                publicKeyModulus: sel.PublicKeyModulus, publicKeyExponent: sel.PublicKeyExponent,
+                serverVersion: RemakeServerVersion());
 
             if (launch)
             {
@@ -1167,6 +1200,74 @@ public sealed class ServersTab : UserControl
         catch (Exception ex)
         {
             AppEnv.LogError("Oturum kontrolü: " + ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// Launcher'ın kendi barındırdığı RageCoop Remake sunucusunun istemci
+    /// sürümü. Mod senkronizasyonlu (sync portu olan) sunucular bu sürümü
+    /// bekler; bağlantı isteğine yazılır.
+    /// </summary>
+    private static string RemakeServerVersion()
+    {
+        try
+        {
+            var dll = Path.Combine(Distribution.ServerTemplate, "RageCoop.Server.dll");
+            if (File.Exists(dll))
+            {
+                var version = FileVersionInfo.GetVersionInfo(dll).FileVersion;
+                if (!string.IsNullOrWhiteSpace(version) && Version.TryParse(version, out var parsed))
+                    return parsed.ToString();
+            }
+        }
+        catch { }
+        return "1.5.12.15";
+    }
+
+    /// <summary>
+    /// Genel sunucuların açık anahtarını ve RageCoop sürümünü master
+    /// listesinden tamamlar. Kayıtlı sunucuda bu bilgiler yoksa istemci
+    /// yanlış sürüm damgası gönderip reddedilebilir.
+    /// </summary>
+    private static async Task EnrichFromMasterAsync(ServerEntry sel, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(sel.Host)) return;
+        if (LocalAddresses.IsLocalAddress(sel.Host) || LocalAddresses.IsSameSubnet(sel.Host)) return;
+        if (!string.IsNullOrWhiteSpace(sel.ServerVersion) && !string.IsNullOrWhiteSpace(sel.PublicKeyModulus)) return;
+        try
+        {
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            linked.CancelAfter(TimeSpan.FromSeconds(4));
+            var master = await ServerBrowserDiscovery.FetchMasterAsync(
+                AppEnv.Settings.ServerBrowserMasterUrl, linked.Token);
+            var match = master.Servers.FirstOrDefault(x =>
+                string.Equals(x.Host, sel.Host, StringComparison.OrdinalIgnoreCase) &&
+                x.GamePort == sel.GamePort);
+            if (match == null) return;
+            var changed = false;
+            if (!string.IsNullOrWhiteSpace(match.Version) &&
+                !string.Equals(sel.ServerVersion, match.Version, StringComparison.Ordinal))
+            {
+                sel.ServerVersion = match.Version;
+                changed = true;
+            }
+            if (!string.IsNullOrWhiteSpace(match.PublicKeyModulus) &&
+                !string.Equals(sel.PublicKeyModulus, match.PublicKeyModulus, StringComparison.Ordinal))
+            {
+                sel.PublicKeyModulus = match.PublicKeyModulus;
+                sel.PublicKeyExponent = match.PublicKeyExponent;
+                changed = true;
+            }
+            if (changed)
+            {
+                AppEnv.SaveSettings();
+                AppEnv.Log($"Master bilgisi güncellendi: {sel.Name} sürüm {sel.ServerVersion}");
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            AppEnv.Log("Master bilgisi alınamadı: " + ex.Message);
         }
     }
 
@@ -1304,6 +1405,11 @@ public sealed class ServersTab : UserControl
                 }
             }
 
+            // Genel RageCoop sunucularında açık anahtar ve sürüm yalnızca master
+            // listesinde bulunur; kayıtlı sunucuda bunlar yoksa tazele. Böylece
+            // istemci doğru anahtarla bağlanır ve sunucu sürümüne uygun damga gönderir.
+            await EnrichFromMasterAsync(sel, ct);
+
             // Otomatik bağlanma ve oyun içi menüler için istemci + yardımcı script güncel olsun.
             ClientInstaller.InstallClient(gameFolder, AppEnv.Log);
 
@@ -1312,7 +1418,8 @@ public sealed class ServersTab : UserControl
                 lowDesync: AppEnv.Settings.LowDesyncProfile,
                 fallbackHost: fallbackHost, fallbackPort: fallbackPort, log: AppEnv.Log,
                 voice: AppEnv.Settings.VoiceChat,
-                publicKeyModulus: sel.PublicKeyModulus, publicKeyExponent: sel.PublicKeyExponent);
+                publicKeyModulus: sel.PublicKeyModulus, publicKeyExponent: sel.PublicKeyExponent,
+                serverVersion: string.IsNullOrWhiteSpace(sel.ServerVersion) ? null : sel.ServerVersion);
 
             if (relay != null)
             {

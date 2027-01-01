@@ -1,19 +1,27 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Net;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
 using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
 using GTA;
 using GTA.Math;
 using GTA.UI;
 using LemonUI;
+using LemonUI.Elements;
 using LemonUI.Menus;
 using RageCoop.Sync;
+using WinKeys = System.Windows.Forms.Keys;
 
 namespace RageCoop.Remake.Client
 {
@@ -23,6 +31,8 @@ namespace RageCoop.Remake.Client
     ///    bağlantısını kendiliğinden başlatır (F9 > Connect gerekmez).
     /// 2) RageCoop'un F9 menüsüne "Teleport to Player" ve "Addon Peds"
     ///    alt menülerini ekler.
+    /// 3) Sesli sohbette bas-konuş tuşunu (GTA V Push to Talk) her karede
+    ///    denetler; Alt+Tab ve sunucudan çıkışta kaydı güvenle durdurur.
     /// RageCoop.Client iç türleri kullanıldığı için bağlantılar yansıma
     /// (reflection) ile kurulur; sürüm uyuşmazlığında script sessizce devre
     /// dışı kalmaz, yalnızca ilgili özellik çalışmaz ve log'a yazar.
@@ -32,6 +42,8 @@ namespace RageCoop.Remake.Client
         private const int ModelChangeCooldownMs = 900;
         private const int TeleportRetryWindowMs = 10000;
         private const int TeleportRetryHopMs = 700;
+        private const int AutoConnectRetryDelayMs = 12000;
+        private const int AutoConnectMaxAttempts = 3;
 
         private readonly string _logPath;
 
@@ -43,19 +55,64 @@ namespace RageCoop.Remake.Client
         private Type _tMain;
         private Type _tPublicKey;
         private Type _tSyncedPed;
+        private Type _tVoice;
+        private Type _tSettings;
+        private Type _tChat;
         private FieldInfo _fMenu;
         private FieldInfo _fMenuPool;
         private FieldInfo _fPlayers;
         private FieldInfo _fLocalPlayerId;
+        private FieldInfo _fSettings;
+        private FieldInfo _fMainChat;
+        private FieldInfo _fVoiceThread;
         private PropertyInfo _pIsOnServer;
         private PropertyInfo _pIsConnecting;
         private PropertyInfo _pMainPed;
+        private PropertyInfo _pVoiceEnabled;
+        private PropertyInfo _pChatFocused;
+        private PropertyInfo _pShowPlayerNameTag;
+        private PropertyInfo _pIsSpeaking;
+        private PropertyInfo _pHeadPosition;
+        private PropertyInfo _pDisplayNameTag;
+        private Type _tUtil;
+        private MethodInfo _mSaveSettings;
+        private Type _tDownloadManager;
+        private FieldInfo _fDownloads;
+        private Type _tServersMenu;
+        private FieldInfo _fServersMenu;
+        private FieldInfo _fMainVersion;
+        private PropertyInfo _pLastServerAddress;
+        private System.Version _realVersion;
+        private string _lastMenuAddress;
+        private string _lastMenuVersion;
         private MethodInfo _mToggleConnection;
+        private MethodInfo _mVoiceInit;
+        private MethodInfo _mVoiceStart;
+        private MethodInfo _mVoiceStop;
+        private MethodInfo _mVoiceIsRecording;
+        private MethodInfo _mVoiceWasInitialized;
+        private FieldInfo _fVoiceProvider;
+        private PropertyInfo _pVoiceVolume;
+        private PropertyInfo _pPlayerUsername;
+        private PropertyInfo _pPlayerPosition;
+        private PropertyInfo _pPlayerCharacter;
+        private PropertyInfo _pDlFileName;
+        private PropertyInfo _pDlFileLength;
+        private PropertyInfo _pDlStream;
+        private PropertyInfo _pDlFileWritten;
+        private bool _rageKeyHookInstalled;
+        private bool _rageKeyHookErrorLogged;
+        private MethodInfo _mRageOnKeyDown;
+        private object _rageMainInstance;
+        private volatile bool _rageKeyGuardActive;
         private bool _initFailedLogged;
+        private readonly Dictionary<string, int> _throttleLogAt = new Dictionary<string, int>();
 
         // --- menüler
         private NativeMenu _teleportMenu;
         private NativeMenu _addonPedsMenu;
+        private NativeMenu _voiceMenu;
+        private NativeMenu _displayMenu;
         private ObjectPool _rcPool;
         private bool _menusInstalled;
         private bool _menuErrorLogged;
@@ -63,6 +120,15 @@ namespace RageCoop.Remake.Client
         // --- otomatik bağlanma
         private int _nextAutoConnectCheck;
         private int _gameReadyAt;
+        private bool _autoConnectPending;
+        private AutoConnectRequest _autoConnectRequest;
+        private string _autoConnectPath;
+        private int _autoConnectAttempts;
+        private int _autoConnectNextAttemptAt;
+        private bool _autoConnectAttemptActive;
+
+        // --- menüden seçilen ışınlanma hedefi (bir sonraki karede uygulanır)
+        private object _queuedTeleportTarget;
 
         // --- ışınlanma (hedefin aracı henüz yüklenmediyse kısa süre beklenir)
         private object _pendingTeleportTarget;
@@ -74,12 +140,46 @@ namespace RageCoop.Remake.Client
         private AddonPedEntry _pendingModel;
         private bool _pendingModelReset;
         private int _nextModelChangeAt;
+        private int _originalModelHash;
+
+        // --- durum takibi (bağlantı / ses)
+        private bool _wasOnServer;
+        private bool _voiceErrorLogged;
+        private bool _overlayErrorLogged;
+
+        // --- istemci ayarları (F9 menüsü) ve HUD
+        private readonly ClientCompanionSettings _clientSettings = new ClientCompanionSettings();
+        private string _settingsPath;
+        private readonly List<DownloadSnapshot> _activeDownloads = new List<DownloadSnapshot>();
+        private readonly Dictionary<int, string> _knownDownloads = new Dictionary<int, string>();
+        private int _downloadSampleTime;
+        private long _downloadSampleBytes;
+        private float _downloadSpeed;
+
+        // --- ses kaydı arka plan iş parçacığı (oyun takılmasını önler)
+        private Thread _voiceWorker;
+        private readonly AutoResetEvent _voiceSignal = new AutoResetEvent(false);
+        private volatile bool _voiceWanted;
+        private volatile bool _voiceWorkerStop;
+        private bool _voiceWorkerErrorLogged;
+
+        // --- yeniden kullanılan HUD metni (her karede yeni nesne üretmemek için)
+        private ScaledText _hudText;
 
         public CompanionScript()
         {
             Interval = 0;
             _logPath = ResolveLogPath();
+            _settingsPath = ResolveDataPath("RageCoop.Remake.Client.Settings.json");
+            LoadClientSettings();
+            EnsureShvdnReloadDisabled();
             Tick += OnTick;
+            Aborted += (s, e) =>
+            {
+                _voiceWanted = false;
+                _voiceWorkerStop = true;
+                try { _voiceSignal.Set(); } catch { }
+            };
             Log("yüklendi");
         }
 
@@ -89,17 +189,43 @@ namespace RageCoop.Remake.Client
         {
             if (!_menusInstalled)
             {
-                if (TryBindRageCoop())
+                try
                 {
+                    if (!TryBindRageCoop()) return;
                     InstallMenus();
-                    TryAutoConnect();
                 }
-                return;
+                catch (Exception ex)
+                {
+                    LogThrottled("bind", "başlatma hatası: " + ex);
+                    return;
+                }
             }
 
-            TryAutoConnect();
-            ProcessPendingTeleport();
-            ProcessPendingModel();
+            // Her bölüm ayrı korunur: bir bölümdeki hata diğerlerini ve
+            // script'in kendisini durdurmasın (SHVDN hatalı Tick'te script'i iptal eder).
+            SafeRun("connection", TrackConnection);
+            SafeRun("version", UpdateManualVersion);
+            SafeRun("autoconnect", TryAutoConnect);
+            SafeRun("voice", ProcessVoice);
+            SafeRun("downloads", UpdateDownloads);
+            SafeRun("teleport", ProcessQueuedTeleport);
+            SafeRun("teleport-pending", ProcessPendingTeleport);
+            SafeRun("model", ProcessPendingModel);
+            SafeRun("overlay", DrawOverlays);
+        }
+
+        private void SafeRun(string name, Action action)
+        {
+            try { action(); }
+            catch (Exception ex) { LogThrottled("tick/" + name, "tick hatası (" + name + "): " + ex); }
+        }
+
+        private void LogThrottled(string key, string message)
+        {
+            var now = Environment.TickCount;
+            if (_throttleLogAt.TryGetValue(key, out var last) && unchecked(now - last) < 30000) return;
+            _throttleLogAt[key] = now;
+            Log(message);
         }
 
         // ------------------------------------------------------------------ yansıma
@@ -130,6 +256,9 @@ namespace RageCoop.Remake.Client
                     _tPlayerList = _rcAsm.GetType("RageCoop.Client.PlayerList");
                     _tMain = _rcAsm.GetType("RageCoop.Client.Main");
                     _tSyncedPed = _rcAsm.GetType("RageCoop.Client.SyncedPed");
+                    _tVoice = _rcAsm.GetType("RageCoop.Client.Voice");
+                    _tSettings = _rcAsm.GetType("RageCoop.Client.Settings");
+                    _tChat = _rcAsm.GetType("RageCoop.Client.Chat");
 
                     Assembly core = null;
                     foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
@@ -162,16 +291,67 @@ namespace RageCoop.Remake.Client
                     const BindingFlags StaticAny = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
                     const BindingFlags StaticPublic = BindingFlags.Public | BindingFlags.Static;
                     const BindingFlags InstanceAny = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+                    const BindingFlags InstancePublic = BindingFlags.Public | BindingFlags.Instance;
 
                     _fMenu = _tCoopMenu.GetField("Menu", StaticPublic);
                     _fMenuPool = _tCoopMenu.GetField("MenuPool", StaticPublic);
                     _fPlayers = _tPlayerList.GetField("Players", StaticAny);
                     _fLocalPlayerId = _tMain.GetField("LocalPlayerID", StaticAny);
+                    _fSettings = _tMain.GetField("Settings", StaticAny);
+                    _fMainChat = _tMain.GetField("MainChat", StaticAny);
                     _pIsOnServer = _tNetworking.GetProperty("IsOnServer", StaticPublic);
                     _pIsConnecting = _tNetworking.GetProperty("IsConnecting", StaticPublic);
+                    _pIsSpeaking = _tSyncedPed.GetProperty("IsSpeaking", InstanceAny);
+                    _pHeadPosition = _tSyncedPed.GetProperty("HeadPosition", InstanceAny);
+                    var tPlayer = _rcAsm.GetType("RageCoop.Client.Player");
+                    _pDisplayNameTag = tPlayer?.GetProperty("DisplayNameTag", InstancePublic);
+                    _pPlayerUsername = tPlayer?.GetProperty("Username", InstancePublic);
+                    _pPlayerPosition = tPlayer?.GetProperty("Position", InstancePublic);
+                    _pPlayerCharacter = tPlayer?.GetProperty("Character", InstancePublic);
+                    _tUtil = _rcAsm.GetType("RageCoop.Client.Util");
+                    _mSaveSettings = _tUtil?.GetMethod("SaveSettings", StaticAny);
+                    _tDownloadManager = _rcAsm.GetType("RageCoop.Client.DownloadManager");
+                    _fDownloads = _tDownloadManager?.GetField("InProgressDownloads", StaticAny);
+                    var tDownloadFile = _rcAsm.GetType("RageCoop.Client.DownloadFile");
+                    if (tDownloadFile != null)
+                    {
+                        _pDlFileName = tDownloadFile.GetProperty("FileName", InstanceAny);
+                        _pDlFileLength = tDownloadFile.GetProperty("FileLength", InstanceAny);
+                        _pDlStream = tDownloadFile.GetProperty("Stream", InstanceAny);
+                        _pDlFileWritten = tDownloadFile.GetProperty("FileWritten", InstanceAny);
+                    }
+                    _fMainVersion = _tMain.GetField("Version", StaticAny);
+                    _tServersMenu = _rcAsm.GetType("RageCoop.Client.Menus.ServersMenu");
+                    _fServersMenu = _tServersMenu?.GetField("Menu", StaticPublic);
                     _mToggleConnection = _tNetworking.GetMethods(StaticPublic)
                         .FirstOrDefault(m => m.Name == "ToggleConnection" && m.GetParameters().Length == 4);
                     _pMainPed = _tSyncedPed.GetProperty("MainPed", InstanceAny);
+
+                    // Sesli sohbet: RageCoop'un bas-konuş tuşunu yalnız KeyDown'da
+                    // denetlemesi (tuş bırakılınca kaydı durdurmaması, Alt+Tab'da
+                    // takılı kalması) burada her karede denetlenerek giderilir.
+                    if (_tVoice != null)
+                    {
+                        _mVoiceInit = _tVoice.GetMethod("Init", StaticPublic);
+                        _mVoiceStart = _tVoice.GetMethod("StartRecording", StaticPublic);
+                        _mVoiceStop = _tVoice.GetMethod("StopRecording", StaticPublic);
+                        _mVoiceIsRecording = _tVoice.GetMethod("IsRecording", StaticPublic);
+                        _mVoiceWasInitialized = _tVoice.GetMethod("WasInitialized", StaticPublic);
+                        _fVoiceThread = _tVoice.GetField("_thread", StaticAny);
+                        _fVoiceProvider = _tVoice.GetField("_waveProvider", StaticAny);
+                        if (_fVoiceProvider != null)
+                            _pVoiceVolume = _fVoiceProvider.FieldType.GetProperty("Volume", InstanceAny);
+                    }
+                    if (_tSettings != null)
+                    {
+                        _pVoiceEnabled = _tSettings.GetProperty("Voice", InstancePublic);
+                        _pLastServerAddress = _tSettings.GetProperty("LastServerAddress", InstancePublic);
+                        _pShowPlayerNameTag = _tSettings.GetProperty("ShowPlayerNameTag", InstancePublic);
+                    }
+                    if (_tChat != null)
+                        _pChatFocused = _tChat.GetProperty("Focused", InstancePublic);
+
+                    _realVersion = _fMainVersion?.GetValue(null) as System.Version;
 
                     if (_fMenu == null || _fMenuPool == null || _fPlayers == null ||
                         _fLocalPlayerId == null || _pIsOnServer == null ||
@@ -185,6 +365,9 @@ namespace RageCoop.Remake.Client
                         _rcAsm = null;
                         return false;
                     }
+
+                    TryInstallRageKeyHook();
+                    ApplyVoiceVolume();
                 }
 
                 // CoopMenu statik kurucusu çalışmadan menüye erişilemez.
@@ -239,61 +422,1487 @@ namespace RageCoop.Remake.Client
 
         private void TryAutoConnect()
         {
-            if (Game.GameTime < _nextAutoConnectCheck) return;
-            _nextAutoConnectCheck = Game.GameTime + 1000;
+            if (_mToggleConnection == null) return;
 
-            var path = FindExistingFile("scripts", "RageCoop", "Data", AutoConnectRequest.FileName);
-            if (path == null) return;
-
-            if (!AutoConnectRequest.TryRead(path, out var request) || request == null)
+            if (!_autoConnectPending)
             {
-                TryDelete(path);
-                Log("otomatik bağlanma isteği okunamadı; silindi.");
+                if (Game.GameTime < _nextAutoConnectCheck) return;
+                _nextAutoConnectCheck = Game.GameTime + 1000;
+
+                var path = FindExistingFile("scripts", "RageCoop", "Data", AutoConnectRequest.FileName);
+                if (path == null) return;
+
+                if (IsOnServer() || IsConnecting())
+                {
+                    TryDelete(path);
+                    Log("otomatik bağlanma: zaten bağlı/bağlanıyor; istek silindi.");
+                    return;
+                }
+
+                if (!AutoConnectRequest.TryRead(path, out var request) || request == null)
+                {
+                    TryDelete(path);
+                    Log("otomatik bağlanma isteği okunamadı; silindi.");
+                    return;
+                }
+
+                if (request.IsExpired)
+                {
+                    TryDelete(path);
+                    Log("otomatik bağlanma isteğinin süresi dolmuş; silindi.");
+                    return;
+                }
+
+                _autoConnectRequest = request;
+                _autoConnectPath = path;
+                _autoConnectPending = true;
+                _autoConnectAttempts = 0;
+                _autoConnectAttemptActive = false;
+                _autoConnectNextAttemptAt = 0;
+                _gameReadyAt = 0;
+                Log("otomatik bağlanma isteği bulundu: " + request.Address +
+                    (string.IsNullOrWhiteSpace(request.ServerVersion)
+                        ? "" : " (sunucu sürümü " + request.ServerVersion + ")"));
+            }
+
+            var req = _autoConnectRequest;
+            if (req == null || string.IsNullOrEmpty(_autoConnectPath))
+            {
+                _autoConnectPending = false;
                 return;
             }
 
-            if (request.IsExpired)
+            if (req.IsExpired)
             {
-                TryDelete(path);
-                Log("otomatik bağlanma isteğinin süresi dolmuş; silindi.");
+                TryDelete(_autoConnectPath);
+                _autoConnectPending = false;
+                Log("otomatik bağlanma isteğinin süresi doldu; vazgeçildi.");
                 return;
             }
 
-            if (IsOnServer() || IsConnecting())
+            if (IsOnServer())
             {
-                TryDelete(path);
-                Log("otomatik bağlanma: zaten bağlı/bağlanıyor; istek silindi.");
+                TryDelete(_autoConnectPath);
+                _autoConnectPending = false;
+                _autoConnectAttemptActive = false;
+                Log("otomatik bağlanma tamamlandı: " + req.Address);
                 return;
             }
 
-            // Oyun ve RageCoop yerleşene kadar kısa bir süre bekle.
-            if (Game.IsLoading) return;
+            // Bağlantı sürüyorsa: kendi denememizse bekle. Kullanıcı F9'dan
+            // kendisi bağlanıyorsa isteği bırak; aksi halde ToggleConnection
+            // çağrısı kullanıcının bağlantısını "iptal edildi" diye kapatır.
+            if (IsConnecting())
+            {
+                if (!_autoConnectAttemptActive)
+                {
+                    TryDelete(_autoConnectPath);
+                    _autoConnectPending = false;
+                    Log("otomatik bağlanma: kullanıcı kendisi bağlanıyor; istek silindi.");
+                }
+                return;
+            }
+            if (_autoConnectAttemptActive)
+            {
+                // Deneme bitti ama sunucuya girilmedi; sonraki denemeyi bekle.
+                _autoConnectAttemptActive = false;
+            }
+
+            // Oyun hazır, ön planda ve duraklatılmamış olsun. Alt+Tab sırasında
+            // (oyun duraklatılmışken) bağlanmak zaman aşımına yol açabilir.
+            if (Game.IsLoading || Game.IsPaused || !IsGameWindowFocused()) return;
             var me = Game.Player.Character;
             if (me == null || !me.Exists()) return;
             if (_gameReadyAt == 0)
             {
-                _gameReadyAt = Game.GameTime + 3000;
+                _gameReadyAt = Game.GameTime + 2500;
                 return;
             }
             if (Game.GameTime < _gameReadyAt) return;
+            if (_autoConnectNextAttemptAt != 0 && Game.GameTime < _autoConnectNextAttemptAt) return;
+
+            if (_autoConnectAttempts >= AutoConnectMaxAttempts)
+            {
+                TryDelete(_autoConnectPath);
+                _autoConnectPending = false;
+                Log("otomatik bağlanma başarısız: " + req.Address + " (" +
+                    _autoConnectAttempts + " deneme)");
+                Notification.Show("~r~Auto-connect failed: " + req.Address);
+                return;
+            }
 
             try
             {
-                var publicKey = BuildPublicKey(request.PublicKeyModulus, request.PublicKeyExponent);
+                _autoConnectAttempts++;
+                _autoConnectNextAttemptAt = Game.GameTime + AutoConnectRetryDelayMs;
+
+                // Launcher'ın master listesinden verdiği açık anahtarı kullan.
+                // Anahtarsız bağlanmak sunucudan anahtar isteyip 10 sn beklemeye
+                // yol açabilir; şifreli sunucularda onay penceresi oyunu bloklar.
+                var publicKey = BuildPublicKey(req.PublicKeyModulus, req.PublicKeyExponent);
+                if (publicKey == null && !string.IsNullOrEmpty(req.Password))
+                {
+                    TryDelete(_autoConnectPath);
+                    _autoConnectPending = false;
+                    _autoConnectAttemptActive = false;
+                    Log("otomatik bağlanma iptal: şifreli sunucunun açık anahtarı yok (" + req.Address + ").");
+                    Notification.Show("~r~Auto-connect needs the server key. Connect from the F9 menu.");
+                    return;
+                }
+
+                // Sunucu kendi RageCoop sürümünün ilk üç hanesini bekler (ör. 1.5.4).
+                // İstemci sürüm damgası hedef sunucuya göre ayarlanır; yoksa 1.5.4.x
+                // sunucuları gece sürümü 1.5.12.x istemcisini reddeder.
+                ApplyClientVersion(ChooseVersion(req.Address, req.ServerVersion));
+                _autoConnectAttemptActive = true;
                 _mToggleConnection.Invoke(null, new object[]
                 {
-                    request.Address, request.Username, request.Password, publicKey
+                    req.Address, req.Username, req.Password, publicKey
                 });
-                Log("otomatik bağlanma başlatıldı: " + request.Address +
-                    (publicKey != null ? " (sunucu açık anahtarıyla)" : ""));
-                Notification.Show("Connecting to " + request.Address + "...");
-                TryDelete(path);
+
+                Log("otomatik bağlanma başlatıldı (" + _autoConnectAttempts + "/" +
+                    AutoConnectMaxAttempts + "): " + req.Address +
+                    (publicKey != null ? " (sunucu açık anahtarıyla)" : " (anahtar sunucudan alınacak)"));
+                if (_autoConnectAttempts == 1)
+                    Notification.Show("Connecting to " + req.Address + "...");
             }
             catch (Exception ex)
             {
-                Log("otomatik bağlanma hatası: " + ex);
-                TryDelete(path);
-                Notification.Show("~r~Auto-connect failed: " + ex.Message);
+                _autoConnectAttemptActive = false;
+                Log("otomatik bağlanma hatası (" + _autoConnectAttempts + "/" +
+                    AutoConnectMaxAttempts + "): " + ex);
+                if (_autoConnectAttempts >= AutoConnectMaxAttempts)
+                {
+                    TryDelete(_autoConnectPath);
+                    _autoConnectPending = false;
+                    Notification.Show("~r~Auto-connect failed: " + ex.Message);
+                }
+            }
+        }
+
+        // ------------------------------------------------------------------ durum ve sesli sohbet
+
+        private void TrackConnection()
+        {
+            if (_pIsOnServer == null) return;
+            var on = IsOnServer();
+            if (on == _wasOnServer) return;
+            _wasOnServer = on;
+
+            if (on)
+            {
+                Log("sunucuya bağlandı.");
+            }
+            else
+            {
+                Log("sunucudan ayrıldı; bekleyen işlemler ve ses kaydı temizlendi.");
+                _pendingTeleportTarget = null;
+                _queuedTeleportTarget = null;
+                _autoConnectAttemptActive = false;
+                _pendingModel = null;
+                _pendingModelReset = false;
+                StopVoiceRecording();
+                _knownDownloads.Clear();
+                _activeDownloads.Clear();
+                _downloadSpeed = 0f;
+                _downloadSampleTime = 0;
+                EnsureShvdnReloadDisabled();
+            }
+        }
+
+        private void ProcessVoice()
+        {
+            if (_mVoiceStart == null || _mVoiceStop == null) return;
+            try
+            {
+                var active = IsOnServer() && IsVoiceEnabled() &&
+                             !Game.IsLoading && !Game.IsPaused &&
+                             !IsChatFocused() && IsGameWindowFocused();
+
+                if (!active)
+                {
+                    SetVoiceWanted(false);
+                    return;
+                }
+
+                EnsureVoiceInitialized();
+
+                // Kaydı başlatma/durdurma arka plan iş parçacığında yapılır:
+                // WaveIn aygıtı açılırken oyun iş parçacığı takılmaz.
+                SetVoiceWanted(IsPttPressed());
+            }
+            catch (Exception ex)
+            {
+                if (!_voiceErrorLogged)
+                {
+                    _voiceErrorLogged = true;
+                    Log("sesli sohbet hatası: " + ex);
+                }
+            }
+        }
+
+        private void SetVoiceWanted(bool record)
+        {
+            EnsureVoiceWorker();
+            if (_voiceWanted == record) return;
+            _voiceWanted = record;
+            _voiceSignal.Set();
+        }
+
+        private void EnsureVoiceWorker()
+        {
+            if (_voiceWorker != null) return;
+            _voiceWorker = new Thread(VoiceWorkerLoop)
+            {
+                IsBackground = true,
+                Name = "RageCoop Remake Voice"
+            };
+            _voiceWorker.Start();
+        }
+
+        private void VoiceWorkerLoop()
+        {
+            while (!_voiceWorkerStop)
+            {
+                try
+                {
+                    _voiceSignal.WaitOne(200);
+                    if (_voiceWorkerStop) break;
+                    var want = _voiceWanted;
+                    var recording = IsVoiceRecording();
+                    if (want && !recording)
+                    {
+                        if (_mVoiceStart != null) _mVoiceStart.Invoke(null, null);
+                    }
+                    else if (!want && recording)
+                    {
+                        if (_mVoiceStop != null) _mVoiceStop.Invoke(null, null);
+                    }
+                }
+                catch (ThreadAbortException)
+                {
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    if (!_voiceWorkerErrorLogged)
+                    {
+                        _voiceWorkerErrorLogged = true;
+                        Log("ses kaydı iş parçacığı hatası: " + ex);
+                    }
+                }
+            }
+            try
+            {
+                if (IsVoiceRecording()) _mVoiceStop?.Invoke(null, null);
+            }
+            catch { }
+        }
+
+        private void EnsureVoiceInitialized()
+        {
+            if (_mVoiceInit == null || _mVoiceWasInitialized == null) return;
+            // RageCoop tuş işleyicisi çalışırken _thread geçici olarak boş
+            // gösterilir; o sırada Init çağırıp ikinci bir oynatma iş parçacığı
+            // açmayalım.
+            if (_rageKeyGuardActive) return;
+
+            // RageCoop sunucudan çıkınca ses iş parçacığını iptal eder. Bazen
+            // _thread alanı ölü iş parçacığı olarak kalır ve WasInitialized()
+            // true döner; bu yüzden yeniden bağlanınca ses bir daha başlamaz.
+            // Ölü iş parçacığı referansını temizleyip Init() çağır.
+            try
+            {
+                if (_fVoiceThread != null)
+                {
+                    var thread = _fVoiceThread.GetValue(null) as Thread;
+                    if (thread != null && !thread.IsAlive)
+                        _fVoiceThread.SetValue(null, null);
+                }
+            }
+            catch { /* alan adı değişmişse WasInitialized yeterli */ }
+
+            if (!(bool)_mVoiceWasInitialized.Invoke(null, null))
+                _mVoiceInit.Invoke(null, null);
+        }
+
+        private bool IsVoiceEnabled()
+        {
+            try
+            {
+                if (_fSettings == null || _pVoiceEnabled == null) return false;
+                var settings = _fSettings.GetValue(null);
+                return settings != null && _pVoiceEnabled.GetValue(settings, null) is bool on && on;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private bool IsChatFocused()
+        {
+            try
+            {
+                if (_fMainChat == null || _pChatFocused == null) return false;
+                var chat = _fMainChat.GetValue(null);
+                return chat != null && _pChatFocused.GetValue(chat, null) is bool focused && focused;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private bool IsVoiceRecording()
+        {
+            try
+            {
+                return _mVoiceIsRecording != null &&
+                       (bool)_mVoiceIsRecording.Invoke(null, null);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private void StopVoiceRecording()
+        {
+            _voiceWanted = false;
+            if (_mVoiceStop == null) return;
+            try
+            {
+                if (IsVoiceRecording())
+                {
+                    EnsureVoiceWorker();
+                    _voiceSignal.Set();
+                }
+            }
+            catch { /* çıkışta ses aygıtı zaten kapanmış olabilir */ }
+        }
+
+        /// <summary>
+        /// RageCoop'un kendi F9 script'i bas-konuş tuşuna basılınca
+        /// Voice.StartRecording() çağrısını oyun iş parçacığında yapar; ses
+        /// aygıtı açılırken bu kısa bir takılmaya yol açar. Aynı işleyici
+        /// kayıt sürerken başka bir tuşa basılınca kaydı da keser.
+        /// RageCoop'un KeyDown işleyicisini sarmalayıp yalnızca ses bölümünü
+        /// atlarız: çağrı sırasında ses iş parçacığı alanı geçici olarak boş
+        /// görünür. Kayıt başlatma/durdurma Companion'ın arka plan iş
+        /// parçacığında yapılır.
+        /// </summary>
+        private void TryInstallRageKeyHook()
+        {
+            if (_rageKeyHookInstalled || _tMain == null) return;
+            try
+            {
+                Type domainType = null;
+                foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
+                {
+                    domainType = asm.GetType("SHVDN.ScriptDomain", false);
+                    if (domainType != null) break;
+                }
+                if (domainType == null) { LogRageHookSkip("SHVDN.ScriptDomain bulunamadı"); return; }
+
+                const BindingFlags StaticAny = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
+                var currentDomain = domainType.GetProperty("CurrentDomain", StaticAny)?.GetValue(null, null);
+                if (currentDomain == null) { LogRageHookSkip("ScriptDomain yok"); return; }
+
+                const BindingFlags InstanceAny = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+                var running = domainType.GetProperty("RunningScripts", BindingFlags.Public | BindingFlags.Instance)
+                    ?.GetValue(currentDomain, null) as Array;
+                if (running == null) { LogRageHookSkip("RunningScripts yok"); return; }
+
+                object targetScript = null;
+                foreach (var item in running)
+                {
+                    if (item == null) continue;
+                    var instance = item.GetType()
+                        .GetProperty("ScriptInstance", BindingFlags.Public | BindingFlags.Instance)
+                        ?.GetValue(item, null);
+                    if (instance != null && instance.GetType() == _tMain)
+                    {
+                        targetScript = item;
+                        break;
+                    }
+                }
+                if (targetScript == null) { LogRageHookSkip("RageCoop.Client.Main scripti bulunamadı"); return; }
+
+                var keyDownField = targetScript.GetType().GetField("KeyDown", InstanceAny);
+                if (keyDownField == null) { LogRageHookSkip("KeyDown alanı bulunamadı"); return; }
+
+                var original = keyDownField.GetValue(targetScript) as Delegate;
+                if (original == null) { LogRageHookSkip("KeyDown işleyicisi boş"); return; }
+
+                var handlers = original.GetInvocationList();
+                MethodInfo rageMethod = null;
+                object rageTarget = null;
+                foreach (var h in handlers)
+                {
+                    if (h.Method.DeclaringType == _tMain &&
+                        string.Equals(h.Method.Name, "OnKeyDown", StringComparison.Ordinal))
+                    {
+                        rageMethod = h.Method;
+                        rageTarget = h.Target;
+                        break;
+                    }
+                }
+                if (rageMethod == null) { LogRageHookSkip("Main.OnKeyDown işleyicisi yok"); return; }
+
+                _mRageOnKeyDown = rageMethod;
+                _rageMainInstance = rageTarget;
+                System.Windows.Forms.KeyEventHandler wrapper = OnRageCoopKeyDown;
+                var merged = new List<Delegate>(handlers.Length + 1);
+                var replaced = false;
+                foreach (var h in handlers)
+                {
+                    if (h.Method == rageMethod && h.Target == rageTarget)
+                    {
+                        merged.Add(wrapper);
+                        replaced = true;
+                    }
+                    else
+                    {
+                        merged.Add(h);
+                    }
+                }
+                if (!replaced) merged.Add(wrapper);
+                keyDownField.SetValue(targetScript, Delegate.Combine(merged.ToArray()));
+                _rageKeyHookInstalled = true;
+                Log("RageCoop bas-konuş işleyicisi sarıldı; ses kaydı arka planda yönetilecek.");
+            }
+            catch (Exception ex)
+            {
+                LogRageHookSkip(ex.Message);
+            }
+        }
+
+        private void LogRageHookSkip(string reason)
+        {
+            if (_rageKeyHookErrorLogged) return;
+            _rageKeyHookErrorLogged = true;
+            Log("RageCoop ses tuşu işleyicisi sarılamadı (" + reason +
+                "); bas-konuş takılması sürebilir.");
+        }
+
+        private void OnRageCoopKeyDown(object sender, System.Windows.Forms.KeyEventArgs e)
+        {
+            var guard = false;
+            object savedThread = null;
+            try
+            {
+                if (_fVoiceThread != null && (IsVoiceRecording() || IsGtaPttPressed()))
+                {
+                    var thread = _fVoiceThread.GetValue(null) as Thread;
+                    if (thread != null)
+                    {
+                        savedThread = thread;
+                        _rageKeyGuardActive = true;
+                        _fVoiceThread.SetValue(null, null);
+                        guard = true;
+                    }
+                }
+            }
+            catch
+            {
+                guard = false;
+            }
+
+            try
+            {
+                _mRageOnKeyDown?.Invoke(_rageMainInstance, new object[] { sender, e });
+            }
+            catch (Exception ex)
+            {
+                LogThrottled("rage-key", "RageCoop tuş işleyicisi: " + ex.Message);
+            }
+            finally
+            {
+                if (guard)
+                {
+                    try { _fVoiceThread.SetValue(null, savedThread); }
+                    catch { }
+                    _rageKeyGuardActive = false;
+                }
+            }
+        }
+
+        private static bool IsGtaPttPressed()
+        {
+            try { return Game.IsControlPressed(GTA.Control.PushToTalk); }
+            catch { return false; }
+        }
+
+        // ------------------------------------------------------------------ sesli sohbet (F9)
+
+        private WinKeys GetCustomPttKey()
+        {
+            var text = _clientSettings.PushToTalkKey;
+            if (string.IsNullOrWhiteSpace(text)) return WinKeys.None;
+            if (Enum.TryParse<WinKeys>(text.Trim(), true, out var key) &&
+                Enum.IsDefined(typeof(WinKeys), key) && IsBindableKey(key))
+                return key;
+            return WinKeys.None;
+        }
+
+        private static bool IsBindableKey(WinKeys key)
+        {
+            switch (key)
+            {
+                case WinKeys.None:
+                case WinKeys.ShiftKey:
+                case WinKeys.LShiftKey:
+                case WinKeys.RShiftKey:
+                case WinKeys.ControlKey:
+                case WinKeys.LControlKey:
+                case WinKeys.RControlKey:
+                case WinKeys.Menu:
+                case WinKeys.LMenu:
+                case WinKeys.RMenu:
+                case WinKeys.LWin:
+                case WinKeys.RWin:
+                case WinKeys.LButton:
+                case WinKeys.RButton:
+                case WinKeys.MButton:
+                case WinKeys.XButton1:
+                case WinKeys.XButton2:
+                case WinKeys.KeyCode:
+                case WinKeys.IMEAccept:
+                case WinKeys.IMEConvert:
+                case WinKeys.IMEModeChange:
+                case WinKeys.ProcessKey:
+                case WinKeys.Packet:
+                    return false;
+                default:
+                    return true;
+            }
+        }
+
+        private bool IsPttPressed()
+        {
+            var key = GetCustomPttKey();
+            if (key != WinKeys.None)
+            {
+                try { return Game.IsKeyPressed(key); }
+                catch { return false; }
+            }
+            return IsGtaPttPressed();
+        }
+
+        private string GetPttDisplayName()
+        {
+            var key = GetCustomPttKey();
+            return key != WinKeys.None ? key.ToString() : "GTA default (N)";
+        }
+
+        private void RebuildVoiceMenu()
+        {
+            try
+            {
+                SyncMenuStyle(_voiceMenu);
+                _voiceMenu.Clear();
+
+                var voiceItem = new NativeCheckboxItem("Voice Chat",
+                    "Enable or disable voice chat.", IsVoiceEnabled());
+                voiceItem.CheckboxChanged += (s, e) => SetVoiceEnabled(voiceItem.Checked);
+                _voiceMenu.Add(voiceItem);
+
+                var keyItem = new NativeItem("Push-to-Talk Key",
+                    "Select this item and type a key name (for example N, B or V).");
+                keyItem.AltTitle = GetPttDisplayName();
+                keyItem.Activated += (s, e) => ChangePttKey();
+                _voiceMenu.Add(keyItem);
+
+                var resetItem = new NativeItem("Use GTA Push-to-Talk Key",
+                    "Use the Push-to-Talk key bound in GTA V settings.");
+                resetItem.AltTitle = GetCustomPttKey() == WinKeys.None ? "Active" : "Reset";
+                resetItem.Activated += (s, e) =>
+                {
+                    _clientSettings.PushToTalkKey = "";
+                    SaveClientSettings();
+                    Notification.Show("~g~Push-to-Talk: GTA default key");
+                    Log("bas-konuş tuşu GTA varsayılanına döndürüldü.");
+                };
+                _voiceMenu.Add(resetItem);
+
+                var volumeItem = new NativeItem("Voice Volume",
+                    "Loudness of the incoming voice chat. Select to change (25% steps).");
+                volumeItem.AltTitle = _clientSettings.VoiceVolume + "%";
+                volumeItem.Activated += (s, e) =>
+                {
+                    _clientSettings.VoiceVolume = NextVoiceVolume(_clientSettings.VoiceVolume);
+                    SaveClientSettings();
+                    ApplyVoiceVolume();
+                    volumeItem.AltTitle = _clientSettings.VoiceVolume + "%";
+                    Notification.Show("~g~Voice volume: " + _clientSettings.VoiceVolume + "%");
+                };
+                _voiceMenu.Add(volumeItem);
+
+                var status = IsVoiceRecording()
+                    ? "Recording (talking)"
+                    : (IsVoiceEnabled()
+                        ? (IsOnServer() ? "Ready" : "Enabled - connect to a server")
+                        : "Disabled");
+                _voiceMenu.Add(DisabledItem("Status: " + status,
+                    "Push-to-Talk: " + GetPttDisplayName()));
+            }
+            catch (Exception ex)
+            {
+                Log("Voice Chat menüsü: " + ex.Message);
+            }
+        }
+
+        private static int NormalizeVoiceVolume(int value)
+        {
+            if (value <= 0) return 100;
+            if (value >= 100) return 100;
+            return (value / 25) * 25;
+        }
+
+        private static int NextVoiceVolume(int current)
+        {
+            current = NormalizeVoiceVolume(current);
+            return current <= 25 ? 100 : current - 25;
+        }
+
+        private void ApplyVoiceVolume()
+        {
+            if (_fVoiceProvider == null || _pVoiceVolume == null) return;
+            try
+            {
+                var provider = _fVoiceProvider.GetValue(null);
+                if (provider == null) return;
+                var volume = NormalizeVoiceVolume(_clientSettings.VoiceVolume) / 100f;
+                _pVoiceVolume.SetValue(provider, volume, null);
+            }
+            catch (Exception ex)
+            {
+                LogThrottled("voice-volume", "ses düzeyi ayarlanamadı: " + ex.Message);
+            }
+        }
+
+        private void ChangePttKey()
+        {
+            var current = GetCustomPttKey();
+            var defaultValue = current != WinKeys.None ? current.ToString() : "N";
+            HideMenus();
+            string input;
+            try
+            {
+                input = Game.GetUserInput(WindowTitle.EnterMessage20, defaultValue, 20);
+            }
+            catch (Exception ex)
+            {
+                Log("bas-konuş tuşu penceresi açılamadı: " + ex.Message);
+                return;
+            }
+            if (input == null) return; // iptal edildi
+            input = input.Trim();
+            if (input.Length == 0)
+            {
+                Notification.Show("~r~No key entered.");
+                return;
+            }
+            if (!Enum.TryParse<WinKeys>(input, true, out var key) ||
+                !Enum.IsDefined(typeof(WinKeys), key) || !IsBindableKey(key))
+            {
+                Notification.Show("~r~Unknown key: " + input);
+                return;
+            }
+
+            _clientSettings.PushToTalkKey = key.ToString();
+            SaveClientSettings();
+            Log("bas-konuş tuşu: " + key);
+            Notification.Show("~g~Push-to-Talk key: " + key);
+        }
+
+        private void SetVoiceEnabled(bool on)
+        {
+            try
+            {
+                if (_fSettings != null && _pVoiceEnabled != null)
+                {
+                    var settings = _fSettings.GetValue(null);
+                    if (settings != null)
+                    {
+                        _pVoiceEnabled.SetValue(settings, on, null);
+                        SaveRageCoopSettings();
+                    }
+                }
+                if (on)
+                {
+                    if (IsOnServer()) EnsureVoiceInitialized();
+                    Notification.Show("~g~Voice chat: ON");
+                    Log("sesli sohbet açıldı.");
+                }
+                else
+                {
+                    StopVoiceRecording();
+                    Notification.Show("~y~Voice chat: OFF");
+                    Log("sesli sohbet kapatıldı.");
+                }
+            }
+            catch (Exception ex)
+            {
+                Log("sesli sohbet ayarı değiştirilemedi: " + ex.Message);
+            }
+        }
+
+        private void SaveRageCoopSettings()
+        {
+            try
+            {
+                _mSaveSettings?.Invoke(null, new object[] { null, null });
+            }
+            catch (Exception ex)
+            {
+                Log("RageCoop ayarları kaydedilemedi: " + ex.Message);
+            }
+        }
+
+        private bool IsShowPlayerNameTag()
+        {
+            try
+            {
+                if (_fSettings != null && _pShowPlayerNameTag != null)
+                {
+                    var settings = _fSettings.GetValue(null);
+                    if (settings != null && _pShowPlayerNameTag.GetValue(settings, null) is bool on)
+                        return on;
+                }
+            }
+            catch { }
+            return true;
+        }
+
+        private void SetShowPlayerNameTag(bool on)
+        {
+            try
+            {
+                if (_fSettings != null && _pShowPlayerNameTag != null)
+                {
+                    var settings = _fSettings.GetValue(null);
+                    if (settings != null)
+                    {
+                        _pShowPlayerNameTag.SetValue(settings, on, null);
+                        SaveRageCoopSettings();
+                    }
+                }
+                Notification.Show(on ? "~g~Player names: ON" : "~y~Player names: OFF");
+                Log("oyuncu adları " + (on ? "açıldı." : "kapatıldı."));
+            }
+            catch (Exception ex)
+            {
+                Log("isim ayarı değiştirilemedi: " + ex.Message);
+            }
+        }
+
+        // ------------------------------------------------------------------ görüntü ayarları (F9)
+
+        private void RebuildDisplayMenu()
+        {
+            try
+            {
+                SyncMenuStyle(_displayMenu);
+                _displayMenu.Clear();
+
+                var namesItem = new NativeCheckboxItem("Show Player Names",
+                    "Show other players' names above their heads.", IsShowPlayerNameTag());
+                namesItem.CheckboxChanged += (s, e) => SetShowPlayerNameTag(namesItem.Checked);
+                _displayMenu.Add(namesItem);
+
+                var talkingItem = new NativeCheckboxItem("Show Talking Indicator",
+                    "Show when you or another player is talking.", _clientSettings.ShowTalking);
+                talkingItem.CheckboxChanged += (s, e) =>
+                {
+                    _clientSettings.ShowTalking = talkingItem.Checked;
+                    SaveClientSettings();
+                };
+                _displayMenu.Add(talkingItem);
+
+                var downloadsItem = new NativeCheckboxItem("Show Download Progress",
+                    "Show the download progress of server files (MB and percent).",
+                    _clientSettings.ShowDownloads);
+                downloadsItem.CheckboxChanged += (s, e) =>
+                {
+                    _clientSettings.ShowDownloads = downloadsItem.Checked;
+                    SaveClientSettings();
+                };
+                _displayMenu.Add(downloadsItem);
+
+                var infoItem = new NativeCheckboxItem("Show Info HUD",
+                    "Show FPS, speed and coordinates on screen.", _clientSettings.ShowInfoHud);
+                infoItem.CheckboxChanged += (s, e) =>
+                {
+                    _clientSettings.ShowInfoHud = infoItem.Checked;
+                    SaveClientSettings();
+                };
+                _displayMenu.Add(infoItem);
+            }
+            catch (Exception ex)
+            {
+                Log("Display menüsü: " + ex.Message);
+            }
+        }
+
+        private void LoadClientSettings()
+        {
+            if (string.IsNullOrEmpty(_settingsPath)) return;
+            try
+            {
+                if (!File.Exists(_settingsPath)) return;
+                var serializer = new DataContractJsonSerializer(typeof(ClientCompanionSettings));
+                using (var stream = File.OpenRead(_settingsPath))
+                {
+                    var loaded = serializer.ReadObject(stream) as ClientCompanionSettings;
+                    if (loaded == null) return;
+                    _clientSettings.PushToTalkKey = loaded.PushToTalkKey ?? "";
+                    _clientSettings.ShowTalking = loaded.ShowTalking;
+                    _clientSettings.ShowDownloads = loaded.ShowDownloads;
+                    _clientSettings.ShowInfoHud = loaded.ShowInfoHud;
+                    _clientSettings.VoiceVolume = NormalizeVoiceVolume(loaded.VoiceVolume);
+                }
+            }
+            catch (Exception ex)
+            {
+                Log("istemci ayarları okunamadı: " + ex.Message);
+            }
+        }
+
+        private void SaveClientSettings()
+        {
+            if (string.IsNullOrEmpty(_settingsPath)) return;
+            try
+            {
+                var dir = Path.GetDirectoryName(_settingsPath);
+                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                var serializer = new DataContractJsonSerializer(typeof(ClientCompanionSettings));
+                using (var stream = new FileStream(_settingsPath, FileMode.Create, FileAccess.Write, FileShare.Read))
+                {
+                    serializer.WriteObject(stream, _clientSettings);
+                }
+            }
+            catch (Exception ex)
+            {
+                Log("istemci ayarları kaydedilemedi: " + ex.Message);
+            }
+        }
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetForegroundWindow();
+
+        [DllImport("user32.dll")]
+        private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+
+        /// <summary>Oyun penceresi ön planda mı? (Alt+Tab algılama)</summary>
+        private static bool IsGameWindowFocused()
+        {
+            try
+            {
+                var hwnd = GetForegroundWindow();
+                if (hwnd == IntPtr.Zero) return false;
+                GetWindowThreadProcessId(hwnd, out var pid);
+                return pid == (uint)Process.GetCurrentProcess().Id;
+            }
+            catch
+            {
+                return true;
+            }
+        }
+
+        // ------------------------------------------------------------------ indirme ilerlemesi ve HUD
+
+        private void UpdateDownloads()
+        {
+            _activeDownloads.Clear();
+            if (_fDownloads == null) return;
+            try
+            {
+                var dict = _fDownloads.GetValue(null) as IDictionary;
+                if (dict == null) return;
+
+                long totalDone = 0;
+                lock (dict)
+                {
+                    foreach (DictionaryEntry entry in dict)
+                    {
+                        var file = entry.Value;
+                        if (file == null) continue;
+                        var name = _pDlFileName != null
+                            ? _pDlFileName.GetValue(file, null) as string
+                            : null;
+                        if (string.IsNullOrEmpty(name)) name = "file";
+                        long length = 0;
+                        long done = 0;
+                        try
+                        {
+                            var lenObj = _pDlFileLength?.GetValue(file, null);
+                            if (lenObj != null) length = Convert.ToInt64(lenObj, CultureInfo.InvariantCulture);
+                        }
+                        catch { }
+                        try
+                        {
+                            var stream = _pDlStream?.GetValue(file, null) as Stream;
+                            if (stream != null) done = stream.Position;
+                        }
+                        catch { }
+                        if (done == 0 && _pDlFileWritten != null)
+                        {
+                            try
+                            {
+                                var writtenObj = _pDlFileWritten.GetValue(file, null);
+                                if (writtenObj != null) done = Convert.ToInt64(writtenObj, CultureInfo.InvariantCulture);
+                            }
+                            catch { }
+                        }
+                        if (done < 0) done = 0;
+                        if (length > 0 && done > length) done = length;
+
+                        var id = 0;
+                        try { id = Convert.ToInt32(entry.Key, CultureInfo.InvariantCulture); }
+                        catch { }
+                        _activeDownloads.Add(new DownloadSnapshot
+                        {
+                            Id = id,
+                            Name = name,
+                            Done = done,
+                            Total = length
+                        });
+                        totalDone += done;
+                    }
+                }
+
+                var currentIds = new HashSet<int>();
+                foreach (var d in _activeDownloads)
+                {
+                    currentIds.Add(d.Id);
+                    if (!_knownDownloads.ContainsKey(d.Id))
+                    {
+                        _knownDownloads[d.Id] = d.Name;
+                        Log("indirme başladı: " + d.Name + " (" + FormatSize(d.Total) + ")");
+                    }
+                    else
+                    {
+                        _knownDownloads[d.Id] = d.Name;
+                    }
+                }
+
+                if (_knownDownloads.Count > currentIds.Count)
+                {
+                    foreach (var id in _knownDownloads.Keys.ToList())
+                    {
+                        if (currentIds.Contains(id)) continue;
+                        var name = _knownDownloads[id];
+                        _knownDownloads.Remove(id);
+                        if (IsOnServer() || IsConnecting() || _wasOnServer)
+                        {
+                            Log("indirme tamamlandı: " + name);
+                            Notification.Show("~g~Download complete: " + ShortFileName(name));
+                        }
+                    }
+                }
+
+                var now = Environment.TickCount;
+                if (_downloadSampleTime == 0)
+                {
+                    _downloadSampleTime = now;
+                    _downloadSampleBytes = totalDone;
+                }
+                else
+                {
+                    var dt = unchecked(now - _downloadSampleTime);
+                    if (dt >= 500)
+                    {
+                        var delta = totalDone - _downloadSampleBytes;
+                        if (delta < 0) delta = 0;
+                        _downloadSpeed = (float)(delta / (dt / 1000.0));
+                        _downloadSampleTime = now;
+                        _downloadSampleBytes = totalDone;
+                    }
+                }
+            }
+            catch
+            {
+                // indirme listesi okunamazsa HUD sessizce atlanır
+            }
+        }
+
+        private void DrawOverlays()
+        {
+            try
+            {
+                if (Game.IsLoading || Game.IsPaused) return;
+                if (!IsGameWindowFocused()) return;
+                DrawDownloadOverlay();
+                DrawPlayerOverlays();
+                DrawLocalVoiceIndicator();
+                DrawInfoOverlay();
+            }
+            catch (Exception ex)
+            {
+                if (!_overlayErrorLogged)
+                {
+                    _overlayErrorLogged = true;
+                    Log("HUD çizim hatası: " + ex);
+                }
+            }
+        }
+
+        private void DrawDownloadOverlay()
+        {
+            if (!_clientSettings.ShowDownloads || _activeDownloads.Count == 0) return;
+
+            const float x = 24f;
+            var y = 28f;
+            long totalDone = 0;
+            long totalLength = 0;
+            foreach (var d in _activeDownloads)
+            {
+                totalDone += d.Done;
+                totalLength += d.Total;
+            }
+
+            var header = "Downloading server files (" + _activeDownloads.Count + ")";
+            DrawText(header, new PointF(x, y), 0.4f, Color.FromArgb(255, 255, 210, 90), Alignment.Left);
+            y += 30f;
+
+            if (_activeDownloads.Count > 1 && totalLength > 0)
+            {
+                var totalPct = (int)Math.Max(0, Math.Min(100, totalDone * 100 / totalLength));
+                DrawText("Total: " + FormatSize(totalDone) + " / " + FormatSize(totalLength) +
+                         " (" + totalPct + "%)" + (_downloadSpeed > 0f
+                             ? "   " + FormatSize((long)_downloadSpeed) + "/s"
+                             : ""),
+                    new PointF(x, y), 0.32f, Color.FromArgb(255, 190, 230, 255), Alignment.Left);
+                y += 26f;
+            }
+
+            var shown = 0;
+            foreach (var d in _activeDownloads)
+            {
+                if (shown >= 4)
+                {
+                    DrawText("+" + (_activeDownloads.Count - 4) + " more file(s)",
+                        new PointF(x, y), 0.3f, Color.White, Alignment.Left);
+                    break;
+                }
+                var pct = d.Total > 0
+                    ? (int)Math.Max(0, Math.Min(100, d.Done * 100 / d.Total))
+                    : 0;
+                var line = ShortFileName(d.Name) + ": " + FormatSize(d.Done) + " / " +
+                           FormatSize(d.Total) + " (" + pct + "%)";
+                DrawText(line, new PointF(x + 10f, y), 0.3f, Color.White, Alignment.Left);
+                y += 24f;
+                shown++;
+            }
+
+            if (_activeDownloads.Count == 1 && _downloadSpeed > 0f)
+            {
+                DrawText("Speed: " + FormatSize((long)_downloadSpeed) + "/s",
+                    new PointF(x, y), 0.28f, Color.FromArgb(255, 190, 230, 255), Alignment.Left);
+            }
+        }
+
+        private void DrawInfoOverlay()
+        {
+            if (!_clientSettings.ShowInfoHud) return;
+            var me = Game.Player.Character;
+            if (me == null || !me.Exists()) return;
+            var pos = me.Position;
+            var right = 1080f * GTA.UI.Screen.AspectRatio - 24f;
+            var y = 28f;
+            DrawText("FPS: " + Game.FPS.ToString("0", CultureInfo.InvariantCulture),
+                new PointF(right, y), 0.32f, Color.FromArgb(255, 255, 210, 90), Alignment.Right);
+            y += 26f;
+            DrawText("Speed: " + (me.Speed * 3.6f).ToString("0", CultureInfo.InvariantCulture) + " km/h",
+                new PointF(right, y), 0.32f, Color.White, Alignment.Right);
+            y += 26f;
+            DrawText("X " + pos.X.ToString("0.0", CultureInfo.InvariantCulture) +
+                     "  Y " + pos.Y.ToString("0.0", CultureInfo.InvariantCulture) +
+                     "  Z " + pos.Z.ToString("0.0", CultureInfo.InvariantCulture),
+                new PointF(right, y), 0.3f, Color.FromArgb(255, 190, 230, 255), Alignment.Right);
+        }
+
+        private void DrawLocalVoiceIndicator()
+        {
+            if (!_clientSettings.ShowTalking) return;
+            if (!IsOnServer() || !IsVoiceRecording() || IsChatFocused()) return;
+            if (!IsVoiceEnabled()) return;
+            var x = 540f * GTA.UI.Screen.AspectRatio;
+            DrawText("TALKING  (" + GetPttDisplayName() + ")", new PointF(x, 1024f), 0.42f,
+                Color.FromArgb(255, 130, 255, 140), Alignment.Center);
+        }
+
+        private void DrawPlayerOverlays()
+        {
+            var showNames = IsShowPlayerNameTag();
+            var showTalking = _clientSettings.ShowTalking;
+            if (!showNames && !showTalking) return;
+            if (!IsOnServer() || _fPlayers == null || _fLocalPlayerId == null) return;
+
+            var me = Game.Player.Character;
+            if (me == null || !me.Exists()) return;
+            var players = _fPlayers.GetValue(null) as IDictionary;
+            if (players == null) return;
+            var localId = Convert.ToInt32(_fLocalPlayerId.GetValue(null), CultureInfo.InvariantCulture);
+            var screenWidth = 1080f * GTA.UI.Screen.AspectRatio;
+
+            foreach (DictionaryEntry entry in players)
+            {
+                int id;
+                try { id = Convert.ToInt32(entry.Key, CultureInfo.InvariantCulture); }
+                catch { continue; }
+                if (id == localId) continue;
+                var player = entry.Value;
+                if (player == null) continue;
+
+                var synced = GetSyncedPlayer(player);
+                var ped = GetTargetPed(player);
+                if (ped == null || !ped.Exists() || !ped.IsVisible) continue;
+                var distance = me.Position.DistanceTo(ped.Position);
+                if (distance > 60f) continue;
+
+                var speaking = IsPlayerSpeaking(synced);
+                if (!showNames && !speaking) continue;
+
+                var head = GetHeadPosition(synced, ped);
+                var raw = GTA.UI.Screen.WorldToScreen(head);
+                if (raw == PointF.Empty) continue;
+                var x = raw.X * 1.5f;
+                var y = raw.Y * 1.5f;
+                if (x < 0f || x > screenWidth || y < 0f || y > 1080f) continue;
+
+                var drewName = false;
+                if (showNames)
+                {
+                    // RageCoop kendi isim etiketini çiziyorsa ikinci kez yazma.
+                    var rageDrawsName = IsDisplayNameTag(player) && distance <= 40f;
+                    if (!rageDrawsName)
+                    {
+                        DrawText(GetUsername(player), new PointF(x, y - 44f), 0.35f,
+                            Color.White, Alignment.Center);
+                        drewName = true;
+                    }
+                }
+
+                if (showTalking && speaking)
+                {
+                    DrawText((drewName ? "" : GetUsername(player) + " ") + "[TALKING]",
+                        new PointF(x, y - (drewName ? 20f : 26f)), 0.28f,
+                        Color.FromArgb(255, 130, 255, 140), Alignment.Center);
+                }
+            }
+        }
+
+        private object GetSyncedPlayer(object player)
+        {
+            try
+            {
+                if (player == null) return null;
+                var prop = _pPlayerCharacter ?? player.GetType().GetProperty("Character",
+                    BindingFlags.Public | BindingFlags.Instance);
+                return prop != null ? prop.GetValue(player, null) : null;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private bool IsPlayerSpeaking(object synced)
+        {
+            try
+            {
+                return synced != null && _pIsSpeaking != null &&
+                       _pIsSpeaking.GetValue(synced, null) is bool speaking && speaking;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private bool IsDisplayNameTag(object player)
+        {
+            try
+            {
+                return _pDisplayNameTag == null ||
+                       (_pDisplayNameTag.GetValue(player, null) is bool shown && shown);
+            }
+            catch
+            {
+                return true;
+            }
+        }
+
+        private Vector3 GetHeadPosition(object synced, Ped ped)
+        {
+            try
+            {
+                if (synced != null && _pHeadPosition != null &&
+                    _pHeadPosition.GetValue(synced, null) is Vector3 head &&
+                    (head.X != 0f || head.Y != 0f || head.Z != 0f))
+                    return head;
+            }
+            catch { }
+            var pos = ped.Position;
+            return new Vector3(pos.X, pos.Y, pos.Z + 0.85f);
+        }
+
+        private void DrawText(string text, PointF position, float scale, Color color, Alignment alignment)
+        {
+            if (string.IsNullOrEmpty(text)) text = " ";
+            var label = _hudText;
+            if (label == null)
+            {
+                label = new ScaledText(position, text, scale);
+                _hudText = label;
+            }
+            label.Position = position;
+            label.Text = text;
+            label.Scale = scale;
+            label.Color = color;
+            label.Outline = true;
+            label.Shadow = true;
+            label.Alignment = alignment;
+            label.Draw();
+        }
+
+        private static string ShortFileName(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return "file";
+            var normalized = name.Replace('\\', '/');
+            var slash = normalized.LastIndexOf('/');
+            var shortName = slash >= 0 ? normalized.Substring(slash + 1) : normalized;
+            return shortName.Length > 36 ? shortName.Substring(0, 33) + "..." : shortName;
+        }
+
+        private static string FormatSize(long bytes)
+        {
+            if (bytes < 0) bytes = 0;
+            if (bytes >= 1048576L)
+                return (bytes / 1048576.0).ToString("0.00", CultureInfo.InvariantCulture) + " MB";
+            if (bytes >= 1024L)
+                return (bytes / 1024.0).ToString("0.0", CultureInfo.InvariantCulture) + " KB";
+            return bytes.ToString(CultureInfo.InvariantCulture) + " B";
+        }
+
+        // ------------------------------------------------------------------ sürüm uyumluluğu
+
+        private string GetLastServerAddress()
+        {
+            try
+            {
+                if (_fSettings == null || _pLastServerAddress == null) return null;
+                var settings = _fSettings.GetValue(null);
+                return settings == null
+                    ? null
+                    : _pLastServerAddress.GetValue(settings, null) as string;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// F9 menüsündeki sunucu listesinde seçili sunucunun adresini ve
+        /// sürümünü açarıklar. Kullanıcı Enter'a bastığında istemci sürümü
+        /// hazır olur; elle bağlanmalar da uyumlu sürüm damgası gönderir.
+        /// </summary>
+        private static string StripGtaCodes(string text) =>
+            string.IsNullOrEmpty(text) ? "" : Regex.Replace(text, "~[a-zA-Z]~", " ");
+
+        private string GetSelectedServerAddress(out string serverVersion)
+        {
+            serverVersion = null;
+            try
+            {
+                if (_fServersMenu == null) return null;
+                if (!(_fServersMenu.GetValue(null) is NativeMenu menu) || !menu.Visible) return null;
+                var item = menu.SelectedItem;
+                if (item == null || !item.Enabled) return null;
+                var description = StripGtaCodes(item.Description);
+                if (string.IsNullOrWhiteSpace(description) ||
+                    description.IndexOf("Version", StringComparison.OrdinalIgnoreCase) < 0)
+                    return null;
+
+                var versionMatch = Regex.Match(description, @"Version\s+([0-9][0-9A-Za-z.]*)",
+                    RegexOptions.IgnoreCase);
+                if (versionMatch.Success) serverVersion = versionMatch.Groups[1].Value;
+
+                var addressMatch = Regex.Match(description, @"([0-9A-Za-z.\-]+|\[[0-9A-Fa-f:]+\]):(\d{1,5})");
+                return addressMatch.Success ? addressMatch.Value : null;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private void UpdateManualVersion()
+        {
+            if (_fMainVersion == null || IsConnecting() || IsOnServer() ||
+                _autoConnectAttemptActive || _autoConnectPending) return;
+
+            // Her karede çalışır: RageCoop'un F9 sunucu listesi Enter'ı
+            // işlediği karede sürüm damgası çoktan hazır olmalıdır.
+            var selected = GetSelectedServerAddress(out var selectedVersion);
+            if (!string.IsNullOrEmpty(selected))
+            {
+                _lastMenuAddress = selected;
+                _lastMenuVersion = selectedVersion;
+            }
+
+            var last = GetLastServerAddress();
+            string address;
+            string version;
+            if (!string.IsNullOrEmpty(selected))
+            {
+                address = selected;
+                version = selectedVersion;
+            }
+            else
+            {
+                address = !string.IsNullOrEmpty(last) ? last : _lastMenuAddress;
+                version = string.Equals(address, _lastMenuAddress, StringComparison.OrdinalIgnoreCase)
+                    ? _lastMenuVersion
+                    : null;
+            }
+            if (string.IsNullOrEmpty(address)) return;
+            ApplyClientVersion(ChooseVersion(address, version));
+        }
+
+        private static System.Version ParseServerVersion(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return null;
+            text = text.Trim();
+            var cut = text.IndexOfAny(new[] { '-', ' ', '+', '(' });
+            if (cut > 0) text = text.Substring(0, cut);
+            if (System.Version.TryParse(text, out var parsed)) return parsed;
+            var parts = text.Split('.');
+            if (parts.Length >= 2 &&
+                int.TryParse(parts[0], out var major) && int.TryParse(parts[1], out var minor))
+            {
+                var build = 0;
+                if (parts.Length > 2 && !int.TryParse(parts[2], out build)) build = 0;
+                return new System.Version(major, minor, build);
+            }
+            return null;
+        }
+
+        private static bool IsLocalOrPrivateAddress(string address)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(address)) return false;
+                var host = address;
+                var colon = address.LastIndexOf(':');
+                if (colon > 0) host = address.Substring(0, colon);
+                host = host.Trim('[', ']');
+                if (string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase)) return true;
+                if (!IPAddress.TryParse(host, out var ip)) return false;
+                if (IPAddress.IsLoopback(ip)) return true;
+                var bytes = ip.GetAddressBytes();
+                if (bytes.Length == 4)
+                {
+                    if (bytes[0] == 10) return true;
+                    if (bytes[0] == 172 && bytes[1] >= 16 && bytes[1] <= 31) return true;
+                    if (bytes[0] == 192 && bytes[1] == 168) return true;
+                    if (bytes[0] == 169 && bytes[1] == 254) return true;
+                }
+                return false;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Sunucu, kendi RageCoop sürümünün ilk üç hanesini bekler (ör. 1.5.4).
+        /// Hedef sürüm biliniyorsa onu, değilse genel sunucular için 1.5.4,
+        /// yerel/özel ağdaki kendi sunucularımız için gerçek sürümü seçer.
+        /// </summary>
+        private System.Version ChooseVersion(string address, string targetVersion)
+        {
+            var parsed = ParseServerVersion(targetVersion);
+            if (parsed != null) return parsed;
+            if (IsLocalOrPrivateAddress(address) && _realVersion != null) return _realVersion;
+            return new System.Version(1, 5, 4);
+        }
+
+        private void ApplyClientVersion(System.Version version)
+        {
+            if (version == null || _fMainVersion == null) return;
+            try
+            {
+                var current = _fMainVersion.GetValue(null) as System.Version;
+                if (current != null && current.ToString() == version.ToString()) return;
+                _fMainVersion.SetValue(null, version);
+                Log("istemci sürüm damgası " + version + " olarak ayarlandı.");
+            }
+            catch (Exception ex)
+            {
+                Log("istemci sürümü ayarlanamadı: " + ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// SHVDN 3.7'de Insert tuşu tüm scriptleri yeniden yükler. RageCoop
+        /// bağlantı kesilirken özel kaynakları boşaltmak için bu tuşu yapay
+        /// olarak gönderir; bu durum oyunu dondurur ve eski harita simgelerini
+        /// (RageCoop'un temizleme sırası çalışamadan script iptal edilir) kalıcı
+        /// bırakır. Etkin ayarı None yaparak yeniden yüklemeyi kapat.
+        /// </summary>
+        private void EnsureShvdnReloadDisabled()
+        {
+            try
+            {
+                var path = FindExistingFile("ScriptHookVDotNet.ini");
+                if (path == null) return;
+                var lines = File.ReadAllLines(path);
+                var changed = false;
+                var hasBinding = false;
+                var hasLegacy = false;
+                for (var i = 0; i < lines.Length; i++)
+                {
+                    var trimmed = lines[i].Trim();
+                    if (trimmed.StartsWith("ReloadKeyBinding=", StringComparison.OrdinalIgnoreCase))
+                    {
+                        hasBinding = true;
+                        if (!string.Equals(trimmed, "ReloadKeyBinding=None", StringComparison.Ordinal))
+                        {
+                            lines[i] = "ReloadKeyBinding=None";
+                            changed = true;
+                        }
+                    }
+                    else if (trimmed.StartsWith("ReloadKey=", StringComparison.OrdinalIgnoreCase))
+                    {
+                        // Eski ad; RageCoop'un Util.Reload kodu bu satırı okur.
+                        hasLegacy = true;
+                    }
+                }
+                if (!hasBinding)
+                {
+                    lines = new List<string>(lines) { "ReloadKeyBinding=None" }.ToArray();
+                    changed = true;
+                }
+                if (!hasLegacy)
+                {
+                    lines = new List<string>(lines) { "ReloadKey=Insert" }.ToArray();
+                    changed = true;
+                }
+                if (changed)
+                {
+                    File.WriteAllLines(path, lines);
+                    Log("ScriptHookVDotNet.ini: Insert ile script yeniden yükleme kapatıldı.");
+                }
+            }
+            catch (Exception ex)
+            {
+                Log("ScriptHookVDotNet.ini düzeltilemedi: " + ex.Message);
             }
         }
 
@@ -314,7 +1923,7 @@ namespace RageCoop.Remake.Client
                     ItemCount = CountVisibility.Always
                 };
                 _teleportMenu.Width += 100f;
-                _teleportMenu.Opening += (s, e) => RebuildTeleportMenu();
+                _teleportMenu.Opening += (s, e) => { SyncMenuStyle(_teleportMenu); RebuildTeleportMenu(); };
                 _teleportMenu.Closing += (s, e) => _teleportMenu.Clear();
 
                 _addonPedsMenu = new NativeMenu("RAGECOOP", "Addon Peds",
@@ -324,15 +1933,46 @@ namespace RageCoop.Remake.Client
                     ItemCount = CountVisibility.Always
                 };
                 _addonPedsMenu.Width += 100f;
-                _addonPedsMenu.Opening += (s, e) => RebuildAddonPedsMenu();
+                _addonPedsMenu.Opening += (s, e) => { SyncMenuStyle(_addonPedsMenu); RebuildAddonPedsMenu(); };
                 _addonPedsMenu.Closing += (s, e) => _addonPedsMenu.Clear();
+
+                _voiceMenu = new NativeMenu("RAGECOOP", "Voice Chat",
+                    "Voice chat settings")
+                {
+                    MouseBehavior = MenuMouseBehavior.Disabled,
+                    ItemCount = CountVisibility.Always
+                };
+                _voiceMenu.Width += 100f;
+                _voiceMenu.Opening += (s, e) => RebuildVoiceMenu();
+                _voiceMenu.Closing += (s, e) => _voiceMenu.Clear();
+
+                _displayMenu = new NativeMenu("RAGECOOP", "Display",
+                    "Player names, talking indicator and downloads")
+                {
+                    MouseBehavior = MenuMouseBehavior.Disabled,
+                    ItemCount = CountVisibility.Always
+                };
+                _displayMenu.Width += 100f;
+                _displayMenu.Opening += (s, e) => RebuildDisplayMenu();
+                _displayMenu.Closing += (s, e) => _displayMenu.Clear();
+
+                // RageCoop'un kendi menüleriyle aynı görünüm: siyah şerit,
+                // turuncu "RAGECOOP" yazısı ve ana menüyle aynı hizalama.
+                ApplyMenuStyle(_teleportMenu, mainMenu);
+                ApplyMenuStyle(_addonPedsMenu, mainMenu);
+                ApplyMenuStyle(_voiceMenu, mainMenu);
+                ApplyMenuStyle(_displayMenu, mainMenu);
 
                 mainMenu.AddSubMenu(_teleportMenu);
                 mainMenu.AddSubMenu(_addonPedsMenu);
+                mainMenu.AddSubMenu(_voiceMenu);
+                mainMenu.AddSubMenu(_displayMenu);
                 _rcPool.Add(_teleportMenu);
                 _rcPool.Add(_addonPedsMenu);
+                _rcPool.Add(_voiceMenu);
+                _rcPool.Add(_displayMenu);
                 _menusInstalled = true;
-                Log("F9 menüsüne Teleport to Player ve Addon Peds eklendi.");
+                Log("F9 menüsüne Teleport to Player, Addon Peds, Voice Chat ve Display eklendi.");
             }
             catch (Exception ex)
             {
@@ -344,12 +1984,43 @@ namespace RageCoop.Remake.Client
             }
         }
 
+        private void SyncMenuStyle(NativeMenu menu)
+        {
+            try
+            {
+                var mainMenu = _fMenu?.GetValue(null) as NativeMenu;
+                ApplyMenuStyle(menu, mainMenu);
+            }
+            catch { }
+        }
+
+        /// <summary>RageCoop menüleriyle aynı şerit/yazı rengi ve hizalama.</summary>
+        private static void ApplyMenuStyle(NativeMenu menu, NativeMenu mainMenu)
+        {
+            try
+            {
+                if (menu == null) return;
+                if (menu.Banner != null) menu.Banner.Color = Color.FromArgb(225, 0, 0, 0);
+                if (menu.BannerText != null) menu.BannerText.Color = Color.FromArgb(255, 165, 0);
+                if (mainMenu != null) menu.Alignment = mainMenu.Alignment;
+            }
+            catch { }
+        }
+
+        private static string FormatDistance(float meters)
+        {
+            if (meters < 1000f)
+                return Math.Round(meters).ToString(CultureInfo.InvariantCulture) + " m";
+            return (meters / 1000f).ToString("0.0", CultureInfo.InvariantCulture) + " km";
+        }
+
         // ------------------------------------------------------------------ ışınlanma
 
         private void RebuildTeleportMenu()
         {
             try
             {
+                SyncMenuStyle(_teleportMenu);
                 _teleportMenu.Clear();
 
                 if (!IsOnServer())
@@ -384,6 +2055,10 @@ namespace RageCoop.Remake.Client
                     return;
                 }
 
+                var myPed = Game.Player.Character;
+                var haveMyPos = myPed != null && myPed.Exists();
+                var myPos = haveMyPos ? myPed.Position : Vector3.Zero;
+
                 foreach (var target in targets)
                 {
                     var player = target;
@@ -392,10 +2067,15 @@ namespace RageCoop.Remake.Client
                                     ped.CurrentVehicle != null && ped.CurrentVehicle.Exists();
                     var item = new NativeItem(GetUsername(player),
                         inVehicle ? "In a vehicle - you will take a passenger seat" : "On foot");
+                    var targetPos = ped != null && ped.Exists() ? ped.Position : GetPosition(player);
+                    if (haveMyPos && (targetPos.X != 0f || targetPos.Y != 0f || targetPos.Z != 0f))
+                        item.AltTitle = FormatDistance(myPos.DistanceTo(targetPos));
                     item.Activated += (s, e) =>
                     {
                         HideMenus();
-                        TeleportToPlayer(player);
+                        // Menü olayının içinde oyun native'i çağırma; bir sonraki
+                        // karede uygula. Böylece Enter tuşu menü geçişiyle çakışmaz.
+                        _queuedTeleportTarget = player;
                     };
                     _teleportMenu.Add(item);
                 }
@@ -404,6 +2084,15 @@ namespace RageCoop.Remake.Client
             {
                 Log("Teleport menüsü: " + ex.Message);
             }
+        }
+
+        private void ProcessQueuedTeleport()
+        {
+            if (_queuedTeleportTarget == null) return;
+            var target = _queuedTeleportTarget;
+            _queuedTeleportTarget = null;
+            if (!IsOnServer()) return;
+            TeleportToPlayer(target);
         }
 
         private void TeleportToPlayer(object target)
@@ -424,23 +2113,29 @@ namespace RageCoop.Remake.Client
 
             var name = GetUsername(target);
             var ped = GetTargetPed(target);
+            var inVehicle = me.IsInVehicle() && me.CurrentVehicle != null && me.CurrentVehicle.Exists();
 
             if (ped != null && ped.Exists())
             {
                 if (ped.IsInVehicle() && ped.CurrentVehicle != null && ped.CurrentVehicle.Exists())
                 {
-                    if (TryEnterPassengerSeat(ped.CurrentVehicle))
+                    var targetVehicle = ped.CurrentVehicle;
+                    if (!inVehicle && TryEnterPassengerSeat(targetVehicle))
                     {
                         Notification.Show("~g~You joined " + name + "'s vehicle.");
                         return;
                     }
 
-                    TeleportNear(ped.Position, 2.5f);
-                    Notification.Show("~y~" + name + "'s vehicle is full. Teleported nearby.");
+                    // Araçtaysak kendi aracımızla birlikte hedefin aracının
+                    // yanına ışınlanırız; yaya isek aracın yanına gideriz.
+                    TeleportNear(targetVehicle.Position, inVehicle ? 5.0f : 2.5f);
+                    Notification.Show(inVehicle
+                        ? "~g~Teleported to " + name + "'s vehicle."
+                        : "~y~" + name + "'s vehicle is full. Teleported nearby.");
                     return;
                 }
 
-                TeleportNear(ped.Position, 1.0f);
+                TeleportNear(ped.Position, inVehicle ? 3.0f : 1.0f);
                 Notification.Show("~g~Teleported to " + name + ".");
                 return;
             }
@@ -454,7 +2149,7 @@ namespace RageCoop.Remake.Client
                 return;
             }
 
-            TeleportNear(fallback, 1.0f);
+            TeleportNear(fallback, inVehicle ? 3.0f : 1.0f);
             Notification.Show("~g~Teleported to " + name + ".");
             _pendingTeleportTarget = target;
             _pendingTeleportExpires = Game.GameTime + TeleportRetryWindowMs;
@@ -477,10 +2172,25 @@ namespace RageCoop.Remake.Client
             var ped = GetTargetPed(_pendingTeleportTarget);
             if (ped != null && ped.Exists())
             {
-                if (ped.IsInVehicle() && ped.CurrentVehicle != null && ped.CurrentVehicle.Exists() &&
-                    TryEnterPassengerSeat(ped.CurrentVehicle))
+                var inVehicle = me.IsInVehicle() && me.CurrentVehicle != null && me.CurrentVehicle.Exists();
+                if (ped.IsInVehicle() && ped.CurrentVehicle != null && ped.CurrentVehicle.Exists())
                 {
-                    Notification.Show("~g~You joined " + GetUsername(_pendingTeleportTarget) + "'s vehicle.");
+                    if (!inVehicle && TryEnterPassengerSeat(ped.CurrentVehicle))
+                    {
+                        Notification.Show("~g~You joined " + GetUsername(_pendingTeleportTarget) + "'s vehicle.");
+                    }
+                    else
+                    {
+                        TeleportNear(ped.CurrentVehicle.Position, inVehicle ? 5.0f : 2.5f);
+                    }
+                }
+                else if (inVehicle)
+                {
+                    TeleportNear(ped.Position, 3.0f);
+                }
+                else if (me.Position.DistanceTo(ped.Position) > 4f)
+                {
+                    TeleportNear(ped.Position, 1.0f);
                 }
                 _pendingTeleportTarget = null;
                 return;
@@ -490,7 +2200,8 @@ namespace RageCoop.Remake.Client
             {
                 _pendingTeleportHops++;
                 _pendingTeleportNextHop = Game.GameTime + TeleportRetryHopMs;
-                TeleportNear(GetPosition(_pendingTeleportTarget), 2.5f);
+                var inVehicle = me.IsInVehicle() && me.CurrentVehicle != null && me.CurrentVehicle.Exists();
+                TeleportNear(GetPosition(_pendingTeleportTarget), inVehicle ? 3.0f : 2.5f);
             }
         }
 
@@ -499,11 +2210,20 @@ namespace RageCoop.Remake.Client
             var player = Game.Player.Character;
             if (player == null || !player.Exists()) return;
 
-            if (player.IsInVehicle())
-                player.Task.LeaveVehicle(player.CurrentVehicle, true);
+            var target = position + new Vector3(distance, distance, 0f);
+            var vehicle = player.CurrentVehicle;
+
+            if (player.IsInVehicle() && vehicle != null && vehicle.Exists())
+            {
+                // Araçtayken oyuncuyu araçtan çıkarma; aracı oyuncusuyla
+                // birlikte ışınla (araç içindeki herkes birlikte taşınır).
+                vehicle.PositionNoOffset = target;
+                vehicle.Velocity = Vector3.Zero;
+                return;
+            }
 
             player.Task.ClearAll();
-            player.PositionNoOffset = position + new Vector3(distance, distance, 0f);
+            player.PositionNoOffset = target;
         }
 
         private static bool TryEnterPassengerSeat(Vehicle vehicle)
@@ -536,6 +2256,7 @@ namespace RageCoop.Remake.Client
         {
             try
             {
+                SyncMenuStyle(_addonPedsMenu);
                 _addonPedsMenu.Clear();
 
                 if (!IsOnServer())
@@ -597,15 +2318,22 @@ namespace RageCoop.Remake.Client
             if (Game.IsLoading) return;
             if (Game.GameTime < _nextModelChangeAt) return;
 
+            var current = Game.Player.Character;
+
             if (_pendingModelReset)
             {
                 _pendingModelReset = false;
                 _nextModelChangeAt = Game.GameTime + ModelChangeCooldownMs;
                 try
                 {
-                    var normal = new Model(PedHash.Michael);
+                    // Kendi özgün modelimize dön (yoksa Michael).
+                    var restore = _originalModelHash != 0 ? _originalModelHash : (int)PedHash.Michael;
+                    var normal = new Model(restore);
+                    if (!normal.IsValid || !normal.IsInCdImage)
+                        normal = new Model(PedHash.Michael);
                     normal.Request(1000);
                     Game.Player.ChangeModel(normal);
+                    _originalModelHash = 0;
                     Notification.Show("~g~Normal pede dönüldü.");
                 }
                 catch (Exception ex)
@@ -622,6 +2350,9 @@ namespace RageCoop.Remake.Client
 
             try
             {
+                if (_originalModelHash == 0 && current != null && current.Exists())
+                    _originalModelHash = current.Model.Hash;
+
                 var model = new Model(Game.GenerateHash(ped.Model));
                 if (!model.IsValid)
                 {
@@ -695,7 +2426,7 @@ namespace RageCoop.Remake.Client
             try
             {
                 if (player == null) return "Player";
-                var prop = player.GetType().GetProperty("Username",
+                var prop = _pPlayerUsername ?? player.GetType().GetProperty("Username",
                     BindingFlags.Public | BindingFlags.Instance);
                 var name = prop != null ? prop.GetValue(player, null) as string : null;
                 return string.IsNullOrWhiteSpace(name) ? "Player" : name.Trim();
@@ -711,7 +2442,7 @@ namespace RageCoop.Remake.Client
             try
             {
                 if (player == null) return Vector3.Zero;
-                var prop = player.GetType().GetProperty("Position",
+                var prop = _pPlayerPosition ?? player.GetType().GetProperty("Position",
                     BindingFlags.Public | BindingFlags.Instance);
                 return prop != null && prop.GetValue(player, null) is Vector3 pos ? pos : Vector3.Zero;
             }
@@ -727,7 +2458,7 @@ namespace RageCoop.Remake.Client
             try
             {
                 if (player == null || _pMainPed == null) return null;
-                var character = player.GetType().GetProperty("Character",
+                var character = _pPlayerCharacter ?? player.GetType().GetProperty("Character",
                     BindingFlags.Public | BindingFlags.Instance);
                 var synced = character != null ? character.GetValue(player, null) : null;
                 if (synced == null) return null;
@@ -739,20 +2470,55 @@ namespace RageCoop.Remake.Client
             }
         }
 
+        /// <summary>
+        /// Oyun klasörü kökleri. SHVDN'de ScriptsLocation "scripts" olduğu için
+        /// BaseDirectory oyun kökü yerine "scripts" klasörü olabilir; bu yüzden
+        /// "scripts" klasörünün üst dizini de aday olarak eklenir ve GTA5.exe
+        /// içeren dizin (oyun kökü) önce döndürülür.
+        /// </summary>
         private static IEnumerable<string> GameDirectories()
         {
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var dir in new[]
+            var candidates = new List<string>();
+            foreach (var raw in new[]
                      {
                          AppDomain.CurrentDomain.BaseDirectory,
                          Directory.GetCurrentDirectory()
                      })
             {
-                if (string.IsNullOrWhiteSpace(dir)) continue;
+                if (string.IsNullOrWhiteSpace(raw)) continue;
                 string full;
-                try { full = Path.GetFullPath(dir); }
+                try { full = Path.GetFullPath(raw); }
                 catch { continue; }
-                if (seen.Add(full)) yield return full;
+                candidates.Add(full);
+
+                try
+                {
+                    var trimmed = full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                    if (string.Equals(Path.GetFileName(trimmed), "scripts", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var parent = Path.GetDirectoryName(trimmed);
+                        if (!string.IsNullOrEmpty(parent)) candidates.Add(parent);
+                    }
+                }
+                catch { }
+            }
+
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var dir in candidates
+                         .OrderByDescending(c =>
+                         {
+                             try
+                             {
+                                 return File.Exists(Path.Combine(c, "GTA5.exe")) ||
+                                        File.Exists(Path.Combine(c, "GTA5_Enhanced.exe"));
+                             }
+                             catch { return false; }
+                         })
+                         .ThenBy(c => string.Equals(Path.GetFileName(
+                             c.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)),
+                             "scripts", StringComparison.OrdinalIgnoreCase) ? 1 : 0))
+            {
+                if (seen.Add(dir)) yield return dir;
             }
         }
 
@@ -765,6 +2531,30 @@ namespace RageCoop.Remake.Client
                 {
                     var path = Path.Combine(new[] { root }.Concat(parts).ToArray());
                     if (File.Exists(path)) return path;
+                }
+                catch { }
+            }
+            return null;
+        }
+
+        private static string ResolveDataPath(string fileName)
+        {
+            foreach (var root in GameDirectories())
+            {
+                try
+                {
+                    var dir = Path.Combine(root, "scripts", "RageCoop", "Data");
+                    if (Directory.Exists(dir)) return Path.Combine(dir, fileName);
+                }
+                catch { }
+            }
+            foreach (var root in GameDirectories())
+            {
+                try
+                {
+                    var dir = Path.Combine(root, "scripts", "RageCoop", "Data");
+                    Directory.CreateDirectory(dir);
+                    return Path.Combine(dir, fileName);
                 }
                 catch { }
             }
@@ -814,6 +2604,33 @@ namespace RageCoop.Remake.Client
 
             [DataMember(Name = "peds")]
             public List<AddonPedEntry> Peds { get; set; } = new List<AddonPedEntry>();
+        }
+
+        [DataContract]
+        private sealed class ClientCompanionSettings
+        {
+            [DataMember(Name = "pushToTalkKey")]
+            public string PushToTalkKey { get; set; } = "";
+
+            [DataMember(Name = "showTalking")]
+            public bool ShowTalking { get; set; } = true;
+
+            [DataMember(Name = "showDownloads")]
+            public bool ShowDownloads { get; set; } = true;
+
+            [DataMember(Name = "showInfoHud")]
+            public bool ShowInfoHud { get; set; } = false;
+
+            [DataMember(Name = "voiceVolume")]
+            public int VoiceVolume { get; set; } = 100;
+        }
+
+        private sealed class DownloadSnapshot
+        {
+            public int Id;
+            public string Name;
+            public long Done;
+            public long Total;
         }
 
         [DataContract]

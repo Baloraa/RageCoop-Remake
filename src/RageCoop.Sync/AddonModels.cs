@@ -272,6 +272,12 @@ public sealed class ServerEntry
     [JsonIgnore]
     public string PublicKeyExponent { get; set; } = "";
 
+    /// <summary>
+    /// Sunucunun RageCoop sürümü (ör. "1.5.4.7"). Otomatik bağlanmada istemcinin
+    /// sunucuyla uyumlu sürüm damgası göndermesi için kullanılır.
+    /// </summary>
+    public string ServerVersion { get; set; } = "";
+
     /// <summary>Sunucular listesinde favori olarak işaretlendi mi? Favoriler üstte listelenir.</summary>
     public bool Favorite { get; set; }
 

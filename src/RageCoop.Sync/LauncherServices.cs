@@ -110,12 +110,71 @@ public static class ClientInstaller
             log?.Invoke("Gömülü ScriptHookVDotNet klasörü bulunamadı; yalnızca RageCoop istemcisi kuruldu.");
         }
 
+        // SHVDN'de Insert tuşu tüm scriptleri yeniden yükler. RageCoop sunucudan
+        // çıkarken özel kaynakları boşaltmak için bu tuşu yapay olarak gönderir;
+        // Insert gerçekten basıldığında da oyun donar ve eski harita simgeleri
+        // kalır. Mevcut .ini korunurken yalnız bu ayar kapatılır.
+        EnsureShvdnNoReloadKey(gameFolder, log);
+
         if (result.Copied == 0)
             log?.Invoke("RageCoop istemcisi ve ScriptHookVDotNet güncel; kopyalama gerekmedi.");
         else
             log?.Invoke($"RageCoop istemcisi kuruldu: {result.Copied} dosya kopyalandı, {result.Skipped} dosya atlandı.");
 
         return result;
+    }
+
+    private static void EnsureShvdnNoReloadKey(string gameFolder, Action<string>? log)
+    {
+        try
+        {
+            var path = Path.Combine(gameFolder, "ScriptHookVDotNet.ini");
+            if (!File.Exists(path)) return;
+            var lines = File.ReadAllLines(path);
+            var changed = false;
+            var hasBinding = false;
+            var hasLegacy = false;
+            for (var i = 0; i < lines.Length; i++)
+            {
+                var trimmed = lines[i].Trim();
+                if (trimmed.StartsWith("ReloadKeyBinding=", StringComparison.OrdinalIgnoreCase))
+                {
+                    hasBinding = true;
+                    if (!string.Equals(trimmed, "ReloadKeyBinding=None", StringComparison.Ordinal))
+                    {
+                        lines[i] = "ReloadKeyBinding=None";
+                        changed = true;
+                    }
+                }
+                else if (trimmed.StartsWith("ReloadKey=", StringComparison.OrdinalIgnoreCase))
+                {
+                    // Eski ad; RageCoop'un Util.Reload kodu bu satırı okur.
+                    // Asıl etkin ayar ReloadKeyBinding'dir.
+                    hasLegacy = true;
+                }
+            }
+            if (!hasBinding)
+            {
+                var list = new List<string>(lines) { "ReloadKeyBinding=None" };
+                lines = list.ToArray();
+                changed = true;
+            }
+            if (!hasLegacy)
+            {
+                var list = new List<string>(lines) { "ReloadKey=Insert" };
+                lines = list.ToArray();
+                changed = true;
+            }
+            if (changed)
+            {
+                File.WriteAllLines(path, lines);
+                log?.Invoke("ScriptHookVDotNet.ini: Insert ile script yeniden yükleme kapatıldı.");
+            }
+        }
+        catch (Exception ex)
+        {
+            log?.Invoke("ScriptHookVDotNet.ini güncellenemedi: " + ex.Message);
+        }
     }
 
     private static void CopyIfChanged(string source, string target, bool alwaysUpdate,

@@ -430,7 +430,8 @@ public sealed class ServerBrowserTab : UserControl
         SyncPort = 0,
         AutoConnect = true,
         PublicKeyModulus = server.PublicKeyModulus,
-        PublicKeyExponent = server.PublicKeyExponent
+        PublicKeyExponent = server.PublicKeyExponent,
+        ServerVersion = server.Version
     };
 
     /// <summary>

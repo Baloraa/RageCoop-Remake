@@ -1,5 +1,43 @@
 # Changelog
 
+## 3.2.0 — Voice stutter fix, menu style, 3 new features (2027-01-01)
+
+### Added
+- **F9 → Voice Chat** menu: enable/disable voice chat, choose a custom
+  Push-to-Talk key or use the GTA V key, set the incoming voice volume
+  (25% steps) and see the voice status.
+- **F9 → Display** menu: toggles for **Show Player Names**, **Show Talking
+  Indicator**, **Show Download Progress** and the new **Show Info HUD**.
+- **Info HUD** (Display → Show Info HUD): shows FPS, speed (km/h) and map
+  coordinates in the top-right corner.
+- **Download HUD**: while the client downloads server files, shows each file
+  name, downloaded/total size (KB/MB), percent and speed; notifies when a
+  download finishes.
+- **Talking indicator**: shows `TALKING (key)` on screen while you talk and
+  `[TALKING]` above other players who are talking. Other players' names are
+  drawn above their heads when RageCoop's own name tag is off.
+- **Teleport to Player** now shows the distance (m/km) to each player.
+
+### Fixed
+- **Stutter when pressing the voice chat key**: recording start/stop now runs
+  on a background worker thread, so opening/closing the microphone no longer
+  blocks the game frame. RageCoop's own key handler is wrapped so it no longer
+  opens the microphone on the game thread and no longer stops recording when
+  another key is pressed while talking.
+- **Menu style**: Teleport to Player, Addon Peds, Voice Chat and Display menus
+  now use the same black banner and orange **RAGECOOP** text as the other
+  RageCoop F9 tabs, and follow the *Flip menu* alignment.
+- **Stability**: each tick section is protected separately (an error in one
+  feature no longer stops the helper script), reflection members are cached
+  instead of looked up every frame, the HUD reuses one text object instead of
+  creating new ones every frame, and the voice worker stops cleanly when the
+  script is unloaded.
+- Version bumped to 3.2.0.
+
+### Not verified here
+- In-game behaviour (menus, voice stutter, HUD and indicators) could not be run
+  on this machine; GTA V was not started.
+
 ## 3.1.0 — Auto-connect, in-game menus, voice chat (2026-12-31)
 
 ### Added
