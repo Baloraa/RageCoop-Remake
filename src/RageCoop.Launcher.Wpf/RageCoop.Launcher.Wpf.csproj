@@ -18,9 +18,9 @@
     <ApplicationIcon>..\RageCoop.Launcher\Assets\app.ico</ApplicationIcon>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <Version>3.2.0</Version>
-    <AssemblyVersion>3.2.0.0</AssemblyVersion>
-    <FileVersion>3.2.0.0</FileVersion>
+    <Version>3.3.0</Version>
+    <AssemblyVersion>3.3.0.0</AssemblyVersion>
+    <FileVersion>3.3.0.0</FileVersion>
     <!-- Tek dosya yayin: SelfUpdater yalnizca RageCoop.Launcher.exe dosyasini
          degistirdigi icin uygulama kodu da o exe'nin icinde olmali. -->
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>

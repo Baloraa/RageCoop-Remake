@@ -16,6 +16,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using GTA;
 using GTA.Math;
+using GTA.Native;
 using GTA.UI;
 using LemonUI;
 using LemonUI.Elements;
@@ -135,6 +136,18 @@ namespace RageCoop.Remake.Client
         private int _pendingTeleportExpires;
         private int _pendingTeleportNextHop;
         private int _pendingTeleportHops;
+
+        // --- haritadaki hedef noktasına ışınlanma
+        private bool _queuedWaypointTeleport;
+        private bool _pendingWaypointActive;
+        private Vector3 _pendingWaypointPos;
+        private int _pendingWaypointExpires;
+
+        // --- ses ayarı eşitleme / bas-konuş modu
+        private int _nextVoiceSyncAt;
+        private bool _pttWasDown;
+        private bool _pttToggleActive;
+        private int _nextVoiceVolumeApplyAt;
 
         // --- addon ped model değişimi
         private AddonPedEntry _pendingModel;
@@ -368,6 +381,7 @@ namespace RageCoop.Remake.Client
 
                     TryInstallRageKeyHook();
                     ApplyVoiceVolume();
+                    SyncVoiceSetting();
                 }
 
                 // CoopMenu statik kurucusu çalışmadan menüye erişilemez.
@@ -592,12 +606,17 @@ namespace RageCoop.Remake.Client
             if (on)
             {
                 Log("sunucuya bağlandı.");
+                SyncVoiceSetting();
             }
             else
             {
                 Log("sunucudan ayrıldı; bekleyen işlemler ve ses kaydı temizlendi.");
                 _pendingTeleportTarget = null;
                 _queuedTeleportTarget = null;
+                _queuedWaypointTeleport = false;
+                _pendingWaypointActive = false;
+                _pttWasDown = false;
+                _pttToggleActive = false;
                 _autoConnectAttemptActive = false;
                 _pendingModel = null;
                 _pendingModelReset = false;
@@ -615,12 +634,31 @@ namespace RageCoop.Remake.Client
             if (_mVoiceStart == null || _mVoiceStop == null) return;
             try
             {
-                var active = IsOnServer() && IsVoiceEnabled() &&
+                // RageCoop gelen ses paketlerini yalnızca Settings.Voice açıkken
+                // çalar. Bu ayar başka bir menüde kapanmış olabilir; menümüzdeki
+                // ses sohbeti açıkken her zaman açık tutulur.
+                if (Game.GameTime >= _nextVoiceSyncAt)
+                {
+                    _nextVoiceSyncAt = Game.GameTime + 1500;
+                    SyncVoiceSetting();
+                    ApplyVoiceVolume();
+                }
+
+                if (IsOnServer() && _clientSettings.VoiceChatEnabled)
+                {
+                    // Oynatma iş parçacığı ölmüşse (ses aygıtı hatası, yeniden
+                    // bağlanma) burada yeniden başlatılır; böylece başkalarının
+                    // sesi duyulmaya devam eder.
+                    EnsureVoiceInitialized();
+                }
+
+                var active = IsOnServer() && _clientSettings.VoiceChatEnabled &&
                              !Game.IsLoading && !Game.IsPaused &&
                              !IsChatFocused() && IsGameWindowFocused();
 
                 if (!active)
                 {
+                    _pttWasDown = false;
                     SetVoiceWanted(false);
                     return;
                 }
@@ -629,7 +667,20 @@ namespace RageCoop.Remake.Client
 
                 // Kaydı başlatma/durdurma arka plan iş parçacığında yapılır:
                 // WaveIn aygıtı açılırken oyun iş parçacığı takılmaz.
-                SetVoiceWanted(IsPttPressed());
+                var pressed = IsPttPressed();
+                if (_clientSettings.PttToggleMode)
+                {
+                    if (pressed && !_pttWasDown) _pttToggleActive = !_pttToggleActive;
+                    _pttWasDown = pressed;
+                    if (!_clientSettings.VoiceChatEnabled) _pttToggleActive = false;
+                    SetVoiceWanted(_pttToggleActive);
+                }
+                else
+                {
+                    _pttWasDown = pressed;
+                    _pttToggleActive = false;
+                    SetVoiceWanted(pressed);
+                }
             }
             catch (Exception ex)
             {
@@ -638,6 +689,30 @@ namespace RageCoop.Remake.Client
                     _voiceErrorLogged = true;
                     Log("sesli sohbet hatası: " + ex);
                 }
+            }
+        }
+
+        /// <summary>
+        /// Menüdeki ses sohbeti ayarını RageCoop'un kendi ayarına yansıtır.
+        /// RageCoop gelen sesi yalnızca Settings.Voice açıkken işler.
+        /// </summary>
+        private void SyncVoiceSetting()
+        {
+            try
+            {
+                if (_fSettings == null || _pVoiceEnabled == null) return;
+                var settings = _fSettings.GetValue(null);
+                if (settings == null) return;
+                var current = _pVoiceEnabled.GetValue(settings, null) is bool b && b;
+                var want = _clientSettings.VoiceChatEnabled;
+                if (current == want) return;
+                _pVoiceEnabled.SetValue(settings, want, null);
+                SaveRageCoopSettings();
+                Log("RageCoop ses ayarı eşitlendi: " + (want ? "açık" : "kapalı"));
+            }
+            catch (Exception ex)
+            {
+                LogThrottled("voice-sync", "ses ayarı eşitlenemedi: " + ex.Message);
             }
         }
 
@@ -728,16 +803,7 @@ namespace RageCoop.Remake.Client
 
         private bool IsVoiceEnabled()
         {
-            try
-            {
-                if (_fSettings == null || _pVoiceEnabled == null) return false;
-                var settings = _fSettings.GetValue(null);
-                return settings != null && _pVoiceEnabled.GetValue(settings, null) is bool on && on;
-            }
-            catch
-            {
-                return false;
-            }
+            return _clientSettings.VoiceChatEnabled;
         }
 
         private bool IsChatFocused()
@@ -1039,6 +1105,18 @@ namespace RageCoop.Remake.Client
                 };
                 _voiceMenu.Add(volumeItem);
 
+                var toggleItem = new NativeCheckboxItem("Push-to-Talk Toggle Mode",
+                    "On: press once to start talking, press again to stop. Off: hold the key to talk.",
+                    _clientSettings.PttToggleMode);
+                toggleItem.CheckboxChanged += (s, e) =>
+                {
+                    _clientSettings.PttToggleMode = toggleItem.Checked;
+                    _pttToggleActive = false;
+                    _pttWasDown = false;
+                    SaveClientSettings();
+                };
+                _voiceMenu.Add(toggleItem);
+
                 var status = IsVoiceRecording()
                     ? "Recording (talking)"
                     : (IsVoiceEnabled()
@@ -1121,15 +1199,14 @@ namespace RageCoop.Remake.Client
         {
             try
             {
-                if (_fSettings != null && _pVoiceEnabled != null)
+                _clientSettings.VoiceChatEnabled = on;
+                SaveClientSettings();
+                if (!on)
                 {
-                    var settings = _fSettings.GetValue(null);
-                    if (settings != null)
-                    {
-                        _pVoiceEnabled.SetValue(settings, on, null);
-                        SaveRageCoopSettings();
-                    }
+                    _pttToggleActive = false;
+                    _pttWasDown = false;
                 }
+                SyncVoiceSetting();
                 if (on)
                 {
                     if (IsOnServer()) EnsureVoiceInitialized();
@@ -1153,7 +1230,14 @@ namespace RageCoop.Remake.Client
         {
             try
             {
-                _mSaveSettings?.Invoke(null, new object[] { null, null });
+                if (_mSaveSettings == null)
+                {
+                    LogThrottled("save-settings-null", "RageCoop.SaveSettings bulunamadı; ayarlar kaydedilemedi.");
+                    return;
+                }
+                var result = _mSaveSettings.Invoke(null, new object[] { null, null });
+                if (result is bool ok && !ok)
+                    LogThrottled("save-settings", "RageCoop ayarları diske yazılamadı.");
             }
             catch (Exception ex)
             {
@@ -1262,6 +1346,20 @@ namespace RageCoop.Remake.Client
                     _clientSettings.ShowDownloads = loaded.ShowDownloads;
                     _clientSettings.ShowInfoHud = loaded.ShowInfoHud;
                     _clientSettings.VoiceVolume = NormalizeVoiceVolume(loaded.VoiceVolume);
+                    if (loaded.SettingsVersion < 3)
+                    {
+                        // Eski ayar dosyasında yeni alanlar yok: ses sohbeti açık başlar.
+                        _clientSettings.VoiceChatEnabled = true;
+                        _clientSettings.PttToggleMode = false;
+                        _clientSettings.SettingsVersion = 3;
+                        SaveClientSettings();
+                    }
+                    else
+                    {
+                        _clientSettings.VoiceChatEnabled = loaded.VoiceChatEnabled;
+                        _clientSettings.PttToggleMode = loaded.PttToggleMode;
+                        _clientSettings.SettingsVersion = loaded.SettingsVersion;
+                    }
                 }
             }
             catch (Exception ex)
@@ -2059,6 +2157,60 @@ namespace RageCoop.Remake.Client
                 var haveMyPos = myPed != null && myPed.Exists();
                 var myPos = haveMyPos ? myPed.Position : Vector3.Zero;
 
+                // En yakın oyuncuya tek tıkla ışınlanma.
+                object nearest = null;
+                var nearestDistance = float.MaxValue;
+                foreach (var candidate in targets)
+                {
+                    var candidatePed = GetTargetPed(candidate);
+                    var candidatePos = candidatePed != null && candidatePed.Exists()
+                        ? candidatePed.Position : GetPosition(candidate);
+                    if (candidatePos.X == 0f && candidatePos.Y == 0f && candidatePos.Z == 0f) continue;
+                    var dist = haveMyPos ? myPos.DistanceTo(candidatePos) : 0f;
+                    if (dist < nearestDistance)
+                    {
+                        nearestDistance = dist;
+                        nearest = candidate;
+                    }
+                }
+                var nearestItem = new NativeItem("Nearest Player",
+                    nearest != null ? "Teleport to " + GetUsername(nearest) : "No player nearby.");
+                if (nearest != null)
+                {
+                    nearestItem.AltTitle = FormatDistance(nearestDistance);
+                    var nearestTarget = nearest;
+                    nearestItem.Activated += (s, e) =>
+                    {
+                        HideMenus();
+                        _queuedTeleportTarget = nearestTarget;
+                    };
+                }
+                else
+                {
+                    nearestItem.Enabled = false;
+                }
+                _teleportMenu.Add(nearestItem);
+
+                // Haritadaki hedef noktasına ışınlanma.
+                Vector3 waypointPos;
+                var waypoint = TryGetWaypoint(out waypointPos);
+                var waypointItem = new NativeItem("Teleport to Waypoint",
+                    waypoint ? "Teleport to the waypoint on your map." : "Set a waypoint on the map first.");
+                if (waypoint)
+                {
+                    if (haveMyPos) waypointItem.AltTitle = FormatDistance(myPos.DistanceTo(waypointPos));
+                    waypointItem.Activated += (s, e) =>
+                    {
+                        HideMenus();
+                        _queuedWaypointTeleport = true;
+                    };
+                }
+                else
+                {
+                    waypointItem.Enabled = false;
+                }
+                _teleportMenu.Add(waypointItem);
+
                 foreach (var target in targets)
                 {
                     var player = target;
@@ -2088,11 +2240,90 @@ namespace RageCoop.Remake.Client
 
         private void ProcessQueuedTeleport()
         {
+            if (_queuedWaypointTeleport)
+            {
+                _queuedWaypointTeleport = false;
+                if (IsOnServer()) TeleportToWaypoint();
+            }
             if (_queuedTeleportTarget == null) return;
             var target = _queuedTeleportTarget;
             _queuedTeleportTarget = null;
             if (!IsOnServer()) return;
             TeleportToPlayer(target);
+        }
+
+        private static bool TryGetWaypoint(out Vector3 position)
+        {
+            position = Vector3.Zero;
+            try
+            {
+                if (World.WaypointBlip == null) return false;
+                var wp = World.WaypointPosition;
+                if (wp.X == 0f && wp.Y == 0f && wp.Z == 0f) return false;
+                position = wp;
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static bool IsInOtherPlayersVehicle(Ped me, out Vehicle vehicle)
+        {
+            vehicle = null;
+            try
+            {
+                if (me == null || !me.Exists() || !me.IsInVehicle()) return false;
+                vehicle = me.CurrentVehicle;
+                if (vehicle == null || !vehicle.Exists()) { vehicle = null; return false; }
+                var driver = vehicle.Driver;
+                if (driver != null && driver.Exists() && driver.Handle == me.Handle) return false;
+                return true;
+            }
+            catch
+            {
+                vehicle = null;
+                return false;
+            }
+        }
+
+        private static void TryLeaveVehicle(Ped me)
+        {
+            try
+            {
+                me.Task.ClearAllImmediately();
+                me.Task.LeaveVehicle((LeaveVehicleFlags)16);
+            }
+            catch { }
+        }
+
+        private void TeleportToWaypoint()
+        {
+            var me = Game.Player.Character;
+            if (me == null || !me.Exists()) return;
+            if (me.IsDead)
+            {
+                Notification.Show("~r~You cannot teleport while dead.");
+                return;
+            }
+            Vector3 waypointPos;
+            if (!TryGetWaypoint(out waypointPos))
+            {
+                Notification.Show("~r~No waypoint set.");
+                return;
+            }
+            if (IsInOtherPlayersVehicle(me, out _))
+            {
+                TryLeaveVehicle(me);
+                _pendingWaypointActive = true;
+                _pendingWaypointPos = waypointPos;
+                _pendingWaypointExpires = Game.GameTime + 4000;
+                Notification.Show("~y~Leaving the vehicle to teleport...");
+                return;
+            }
+            TeleportNear(waypointPos, 1.5f, float.NaN, null);
+            Notification.Show("~g~Teleported to waypoint.");
         }
 
         private void TeleportToPlayer(object target)
@@ -2115,6 +2346,19 @@ namespace RageCoop.Remake.Client
             var ped = GetTargetPed(target);
             var inVehicle = me.IsInVehicle() && me.CurrentVehicle != null && me.CurrentVehicle.Exists();
 
+            // Başka bir oyuncunun aracında yolcuysak aracı taşıyamayız:
+            // önce ineriz, sonra yaya olarak ışınlanırız.
+            if (IsInOtherPlayersVehicle(me, out _))
+            {
+                Notification.Show("~y~Leaving the vehicle to teleport...");
+                TryLeaveVehicle(me);
+                _pendingTeleportTarget = target;
+                _pendingTeleportExpires = Game.GameTime + 4000;
+                _pendingTeleportNextHop = Game.GameTime + 600;
+                _pendingTeleportHops = 0;
+                return;
+            }
+
             if (ped != null && ped.Exists())
             {
                 if (ped.IsInVehicle() && ped.CurrentVehicle != null && ped.CurrentVehicle.Exists())
@@ -2126,16 +2370,16 @@ namespace RageCoop.Remake.Client
                         return;
                     }
 
-                    // Araçtaysak kendi aracımızla birlikte hedefin aracının
-                    // yanına ışınlanırız; yaya isek aracın yanına gideriz.
-                    TeleportNear(targetVehicle.Position, inVehicle ? 5.0f : 2.5f);
+                    // Aracın yanına güvenli bir noktaya ışınlan: araç gövdesinin
+                    // genişliği kadar yana, zemin yüksekliği düzeltilmiş olarak.
+                    TeleportNear(targetVehicle.Position, 3.0f, float.NaN, targetVehicle);
                     Notification.Show(inVehicle
                         ? "~g~Teleported to " + name + "'s vehicle."
                         : "~y~" + name + "'s vehicle is full. Teleported nearby.");
                     return;
                 }
 
-                TeleportNear(ped.Position, inVehicle ? 3.0f : 1.0f);
+                TeleportNear(ped.Position, 2.2f, ped.Heading, null);
                 Notification.Show("~g~Teleported to " + name + ".");
                 return;
             }
@@ -2149,7 +2393,7 @@ namespace RageCoop.Remake.Client
                 return;
             }
 
-            TeleportNear(fallback, inVehicle ? 3.0f : 1.0f);
+            TeleportNear(fallback, 2.2f, float.NaN, null);
             Notification.Show("~g~Teleported to " + name + ".");
             _pendingTeleportTarget = target;
             _pendingTeleportExpires = Game.GameTime + TeleportRetryWindowMs;
@@ -2159,13 +2403,43 @@ namespace RageCoop.Remake.Client
 
         private void ProcessPendingTeleport()
         {
+            var me = Game.Player.Character;
+            if (_pendingWaypointActive)
+            {
+                if (!IsOnServer() || me == null || !me.Exists() || me.IsDead ||
+                    Game.GameTime > _pendingWaypointExpires)
+                {
+                    _pendingWaypointActive = false;
+                }
+                else if (IsInOtherPlayersVehicle(me, out _))
+                {
+                    TryLeaveVehicle(me);
+                }
+                else
+                {
+                    TeleportNear(_pendingWaypointPos, 1.5f, float.NaN, null);
+                    Notification.Show("~g~Teleported to waypoint.");
+                    _pendingWaypointActive = false;
+                }
+            }
+
             if (_pendingTeleportTarget == null) return;
 
-            var me = Game.Player.Character;
             if (!IsOnServer() || me == null || !me.Exists() || me.IsDead ||
                 Game.GameTime > _pendingTeleportExpires)
             {
                 _pendingTeleportTarget = null;
+                return;
+            }
+
+            // Başkasının aracından inmeyi bekle.
+            if (IsInOtherPlayersVehicle(me, out _))
+            {
+                if (Game.GameTime >= _pendingTeleportNextHop)
+                {
+                    _pendingTeleportNextHop = Game.GameTime + 500;
+                    TryLeaveVehicle(me);
+                }
                 return;
             }
 
@@ -2181,16 +2455,16 @@ namespace RageCoop.Remake.Client
                     }
                     else
                     {
-                        TeleportNear(ped.CurrentVehicle.Position, inVehicle ? 5.0f : 2.5f);
+                        TeleportNear(ped.CurrentVehicle.Position, 3.0f, float.NaN, ped.CurrentVehicle);
                     }
                 }
                 else if (inVehicle)
                 {
-                    TeleportNear(ped.Position, 3.0f);
+                    TeleportNear(ped.Position, 3.0f, ped.Heading, null);
                 }
                 else if (me.Position.DistanceTo(ped.Position) > 4f)
                 {
-                    TeleportNear(ped.Position, 1.0f);
+                    TeleportNear(ped.Position, 2.2f, ped.Heading, null);
                 }
                 _pendingTeleportTarget = null;
                 return;
@@ -2200,30 +2474,87 @@ namespace RageCoop.Remake.Client
             {
                 _pendingTeleportHops++;
                 _pendingTeleportNextHop = Game.GameTime + TeleportRetryHopMs;
-                var inVehicle = me.IsInVehicle() && me.CurrentVehicle != null && me.CurrentVehicle.Exists();
-                TeleportNear(GetPosition(_pendingTeleportTarget), inVehicle ? 3.0f : 2.5f);
+                TeleportNear(GetPosition(_pendingTeleportTarget), 2.2f, float.NaN, null);
             }
         }
 
-        private static void TeleportNear(Vector3 position, float distance)
+        /// <summary>
+        /// Işınlanma noktasını güvenli seçer: araç varsa gövdenin yanına, yaya
+        /// hedefte hedefin arkasına. Zemin yüksekliği varsa Z düzeltilir.
+        /// Araçtayken sürücüysek araç da birlikte taşınır (KEEP_VEHICLE).
+        /// </summary>
+        private static void TeleportNear(Vector3 position, float distance, float headingDegrees, Vehicle besideVehicle)
         {
             var player = Game.Player.Character;
             if (player == null || !player.Exists()) return;
 
-            var target = position + new Vector3(distance, distance, 0f);
-            var vehicle = player.CurrentVehicle;
+            if (IsInOtherPlayersVehicle(player, out _)) return;
 
-            if (player.IsInVehicle() && vehicle != null && vehicle.Exists())
+            Vector3 spot;
+            if (besideVehicle != null && besideVehicle.Exists())
             {
-                // Araçtayken oyuncuyu araçtan çıkarma; aracı oyuncusuyla
-                // birlikte ışınla (araç içindeki herkes birlikte taşınır).
-                vehicle.PositionNoOffset = target;
-                vehicle.Velocity = Vector3.Zero;
+                var half = 2.0f;
+                try
+                {
+                    besideVehicle.Model.GetDimensions(out var min, out var max);
+                    half = Math.Max(Math.Abs(min.X), Math.Abs(max.X)) + 1.4f;
+                    if (half < 2.0f) half = 2.0f;
+                }
+                catch { }
+                spot = besideVehicle.Position + besideVehicle.RightVector * half;
+            }
+            else
+            {
+                var d = distance <= 0f ? 2.0f : distance;
+                if (!float.IsNaN(headingDegrees))
+                {
+                    var rad = headingDegrees * Math.PI / 180.0;
+                    var forward = new Vector3((float)(-Math.Sin(rad)), (float)Math.Cos(rad), 0f);
+                    spot = position - forward * d;
+                }
+                else
+                {
+                    spot = position + new Vector3(d, 0f, 0f);
+                }
+            }
+
+            // Zemin yüksekliği hedefe yakınsa kullan (bina içi/kat farkında dokunma).
+            try
+            {
+                float ground;
+                if (World.GetGroundHeight(new Vector3(spot.X, spot.Y, spot.Z + 3f), out ground) &&
+                    ground > -100f && Math.Abs(ground - position.Z) < 8f)
+                    spot.Z = ground + 0.5f;
+            }
+            catch { }
+
+            var vehicle = player.CurrentVehicle;
+            var inVehicle = player.IsInVehicle() && vehicle != null && vehicle.Exists();
+            if (inVehicle)
+            {
+                // Sürücüyken araç ve içindekiler birlikte ışınlanır.
+                try { player.Task.ClearAllImmediately(); } catch { }
+                Function.Call(Hash.SET_PED_COORDS_KEEP_VEHICLE,
+                    player.Handle, spot.X, spot.Y, spot.Z);
+                try
+                {
+                    vehicle.Velocity = Vector3.Zero;
+                    vehicle.IsPositionFrozen = false;
+                }
+                catch { }
+                player.Velocity = Vector3.Zero;
                 return;
             }
 
-            player.Task.ClearAll();
-            player.PositionNoOffset = target;
+            try
+            {
+                player.Task.ClearAllImmediately();
+                player.CancelRagdoll();
+            }
+            catch { }
+            player.IsPositionFrozen = false;
+            player.PositionNoOffset = spot;
+            player.Velocity = Vector3.Zero;
         }
 
         private static bool TryEnterPassengerSeat(Vehicle vehicle)
@@ -2237,15 +2568,22 @@ namespace RageCoop.Remake.Client
                 player.CurrentVehicle.Handle == vehicle.Handle)
                 return true;
 
-            for (var i = 0; i < vehicle.PassengerCapacity; i++)
-            {
-                var seat = (VehicleSeat)i;
-                if (vehicle.GetPedOnSeat(seat) != null) continue;
+            // Hareketli aracın yolcu koltuğuna zorla girmek takılmaya yol açar.
+            try { if (vehicle.Speed > 2f) return false; } catch { }
 
-                player.Task.ClearAll();
-                player.SetIntoVehicle(vehicle, seat);
-                return player.IsInVehicle(vehicle);
+            try
+            {
+                for (var i = 0; i < vehicle.PassengerCapacity; i++)
+                {
+                    var seat = (VehicleSeat)i;
+                    if (vehicle.GetPedOnSeat(seat) != null) continue;
+
+                    player.Task.ClearAllImmediately();
+                    player.SetIntoVehicle(vehicle, seat);
+                    return player.IsInVehicle(vehicle);
+                }
             }
+            catch { }
 
             return false;
         }
@@ -2623,6 +2961,15 @@ namespace RageCoop.Remake.Client
 
             [DataMember(Name = "voiceVolume")]
             public int VoiceVolume { get; set; } = 100;
+
+            [DataMember(Name = "voiceChatEnabled")]
+            public bool VoiceChatEnabled { get; set; } = true;
+
+            [DataMember(Name = "pttToggleMode")]
+            public bool PttToggleMode { get; set; } = false;
+
+            [DataMember(Name = "settingsVersion")]
+            public int SettingsVersion { get; set; } = 3;
         }
 
         private sealed class DownloadSnapshot

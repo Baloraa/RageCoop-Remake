@@ -1,5 +1,22 @@
 # Changelog
 
+## 3.3.0 — Teleport fixes, hearing other players, 3 new features (2027-01-01)
+
+### Added
+- **Teleport to Waypoint** (F9 → Teleport to Player): teleport to the waypoint on the map.
+- **Nearest Player** (F9 → Teleport to Player): teleport to the closest player with one click.
+- **Push-to-Talk Toggle Mode** (F9 → Voice Chat): press once to start talking and press again to stop, instead of holding the key.
+
+### Fixed
+- **Cannot hear other players**: the Voice Chat menu now keeps RageCoop's own `Settings.Voice` flag in sync with the menu switch (RageCoop drops incoming voice packets while that flag is off). The voice playback thread is also restarted automatically if it stops.
+- **Teleport does not work in a vehicle**: the player is moved with `SET_PED_COORDS_KEEP_VEHICLE`, so the vehicle and everyone in it move together.
+- **Stuck movement after teleporting to some players**: the landing spot is now chosen safely (behind an on-foot player, beside a vehicle with a margin that uses the vehicle size) and the ground height is applied. Tasks and ragdoll are cleared and velocity is set to zero after the move. Teleporting out of another player's vehicle leaves the vehicle first.
+- **Stability**: RageCoop settings save result is checked and logged, voice settings are synced once every 1.5 seconds, leaving a vehicle before teleport is retried until it works, and all teleport helpers catch errors instead of breaking the tick.
+- Version bumped to 3.3.0.
+
+### Not verified here
+- In-game behaviour (teleport, vehicle move, voice playback) could not be run on this machine; GTA V was not started.
+
 ## 3.2.0 — Voice stutter fix, menu style, 3 new features (2027-01-01)
 
 ### Added
