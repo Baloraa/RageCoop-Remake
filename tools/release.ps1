@@ -8,9 +8,12 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 $dist = Join-Path $root 'dist\RageCoopRemake'
 
-# Token: read from the git credential store, never printed.
-$cred = "protocol=https`nhost=github.com`n`n" | git credential fill
-$token = ($cred | Select-String '^password=').ToString().Substring(9).Trim()
+# Token: GITHUB_TOKEN env var first, else the git credential store. Never printed.
+$token = $env:GITHUB_TOKEN
+if ([string]::IsNullOrWhiteSpace($token)) {
+    $cred = "protocol=https`nhost=github.com`n`n" | git credential fill
+    $token = ($cred | Select-String '^password=').ToString().Substring(9).Trim()
+}
 if ([string]::IsNullOrWhiteSpace($token)) { throw 'GitHub token not found.' }
 $headers = @{ Authorization = "token $token"; 'User-Agent' = 'RageCoop-Release'; Accept = 'application/vnd.github+json' }
 
